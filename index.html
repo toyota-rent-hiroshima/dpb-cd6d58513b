@@ -92,7 +92,7 @@ function applyViewport(){document.body.classList.toggle('wide-areas',!compactHea
 compactHeader.addEventListener('change',()=>{applyViewport();render();});
 const desktopType=matchMedia('(width > 600px) and (not (pointer:coarse))');
 const setDesktopType=()=>document.body.classList.toggle('desktop-type',desktopType.matches);
-desktopType.addEventListener('change',setDesktopType);setDesktopType();
+desktopType.addEventListener('change',()=>{setDesktopType();render();});setDesktopType();
 applyViewport();
 function fitOverview(){
   const map=$('map'),frame=$('map-frame');
@@ -109,7 +109,7 @@ function applyView(){
   $('view-overview').setAttribute('aria-pressed',String(overview));
   $('view-areas').setAttribute('aria-pressed',String(!overview));
 }
-function setView(value){closeAll();clearTimeout(timer);overview=value;prefSet('view',value?'overview':'areas');applyView();render();}
+function setView(value){closeAll();queueInput=false;clearTimeout(timer);overview=value;if(!value&&active==='queue')active='wait';prefSet('view',value?'overview':'areas');applyView();render();}
 $('view-overview').onclick=()=>setView(true);
 $('view-areas').onclick=()=>setView(false);
 window.addEventListener('resize',fitOverview);
@@ -133,10 +133,10 @@ function gate(message=''){
   closeAll();$('access-gate').hidden=false;document.querySelector('header').inert=true;document.querySelector('main').inert=true;
   $('access-submit').disabled=false;$('access-key').value=accessKey;$('access-name').value=deviceName;$('access-error').textContent=message;
 }
-function stopSession(){if(!$('admin-gate').hidden)closeAdmin(false);generation++;for(const off of unsubscribers)off();unsubscribers=[];root=null;ready=false;connected=false;$('name-notice').hidden=true;previousPlacements=null;sourceData=null;autoShare={};dataLoaded=false;state.placements={};state.work={};state.plans={};state.history=[];state.undo=null;measurements=[];$('measurements').innerHTML='<li>まだありません</li>';$('last-received').textContent='最終受信：まだありません';render();connectionStatus();}
+function stopSession(){resetQueue();if(!$('admin-gate').hidden)closeAdmin(false);generation++;for(const off of unsubscribers)off();unsubscribers=[];root=null;ready=false;connected=false;$('name-notice').hidden=true;previousPlacements=null;sourceData=null;autoShare={};dataLoaded=false;state.placements={};state.work={};state.plans={};state.history=[];state.undo=null;measurements=[];$('measurements').innerHTML='<li>まだありません</li>';$('last-received').textContent='最終受信：まだありません';render();connectionStatus();}
 const isPermissionDenied=e=>/permission.?denied/i.test(e.code||e.message||'');
 function permissionError(e){if(isPermissionDenied(e)){stopSession();accessKey='';prefSet('key','');gate('店舗共通パスワードが違います');}else $('save-status').textContent='同期エラー：'+(e.code||e.message);}
-function connectionStatus(){$('connection').hidden=connected;$('connection').textContent=connected?'接続中':'切断中（再接続待ち・入力は後で送信）／表示中のデータは最新でない可能性';renderErase();syncStaffButtons();}
+function connectionStatus(){renderQueue();$('connection').hidden=connected;$('connection').textContent=connected?'接続中':'切断中（再接続待ち・入力は後で送信）／表示中のデータは最新でない可能性';renderErase();syncStaffButtons();}
 function stamped(p){if(!/^[0-9]{4}$/.test(p.digits))throw new Error('数字4桁を入力してください');return {digits:p.digits,reg:p.reg??null,flag:p.flag??null,by:deviceId,byName:deviceName,at:serverTimestamp()};}
 function receivePlacements(next){
   next=Object.fromEntries(Object.entries(next).filter(([id])=>!SHARE_IDS.has(id)));
@@ -152,6 +152,7 @@ function receivePlacements(next){
 }
 const NAME_TAKEN='このスタッフ名は別の端末で使われています。別のスタッフ名を入力してください（例：佐藤A、佐藤Y）';
 let nameDays=30,staleHours=4;const DAY=86400000,HISTORY_TTL=7*DAY;
+const historyTime=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 function setStaleHours(v){staleHours=Number.isInteger(v)&&v>=1&&v<=24?v:4;$('stale-hours').value=String(staleHours);renderDataStamp();}
 const nameTTL=()=>nameDays*DAY;
 function setNameDays(v){nameDays=Number.isInteger(v)&&v>=1&&v<=365?v:30;const text='スタッフの登録は'+nameDays+'日使われないと、利用中の端末が削除します。操作履歴は7日を過ぎると、利用中の端末が削除します。配置中の車両には入力したスタッフ名が、その枠が空くまで残ります';for(const id of ['name-retention-help','admin-retention-help'])$(id).textContent=text;$('name-days').value=String(nameDays);}
@@ -292,7 +293,7 @@ function connect(candidate,rotations=0){
       }
     };
     const cleanupTimer=setInterval(()=>{if(gen===generation){cleaned=false;cleanup();}},3600000);unsubscribers.push(()=>clearInterval(cleanupTimer));
-    const updateReady=()=>{ready=confirmed&&!refreshing&&loaded.size===4;render();};
+    const updateReady=()=>{ready=confirmed&&!refreshing&&loaded.size===4;render();pruneQueue();};
     checkOwnStaff=()=>{
       if(gen!==generation||!confirmed||!connected||ownStaffPending)return;
       if(!ownStaff){removedStaff();return;}
@@ -332,20 +333,26 @@ function connect(candidate,rotations=0){
     watch(staffRef,v=>{const first=ownStaff===undefined;staffRevision++;ownStaff=v;if(confirmed)checkOwnStaff();else if(first)refreshStaff();});
     watch(ref(db,'s/'+key+'/settings/nameDays'),v=>{setNameDays(v);settingsReady=true;loaded.add('settings');updateReady();refreshStaff();});
     watch(ref(db,'s/'+key+'/settings/staleHours'),v=>{setStaleHours(v);});
-    watch(ref(db,'.info/serverTimeOffset'),v=>{offset=Number(v)||0;offsetReady=true;refreshStaff();render();});
-    watch(ref(db,'.info/connected'),v=>{const was=connected;connected=v===true;connectionStatus();if(connected&&!was){cleaned=false;refreshStaff();reconcileOutside();}});
+    watch(ref(db,'.info/serverTimeOffset'),v=>{offset=Number(v)||0;offsetReady=true;queueClock={ms:Date.now()+offset,mono:performance.now()};tickQueue();refreshStaff();render();});
+    watch(ref(db,'.info/connected'),v=>{const was=connected;connected=v===true;connectionStatus();if(connected&&!was){cleaned=false;queueCleanup.clear();tickQueue();refreshStaff();reconcileOutside();}});
     for(const part of ['placements','work','plans'])watch(ref(db,'s/'+key+'/'+part),v=>{
       if(part==='placements')receivePlacements(v||{});else if(part==='work')receiveWork(v);else state[part]=v||{};
       loaded.add(part);updateReady();
     });
     watch(ref(db,'s/'+key+'/data'),receiveData);
-    watch(query(ref(db,'s/'+key+'/history'),limitToLast(20)),v=>{state.history=Object.entries(v||{}).sort((a,b)=>(b[1].at||0)-(a[1].at||0)||b[0].localeCompare(a[0])).map(([,h])=>h);render();});
+    unsubscribers.push(onValue(ref(db,'s/'+key+'/queue'),snap=>{if(gen===generation){queueStore=snap.val()||{};tickQueue();}},()=>{if(gen===generation){queueStore=null;queueMessage('受付順を読み込めません。規則の公開または接続を確認してください',true);}}));
+    watch(query(ref(db,'s/'+key+'/history'),limitToLast(50)),v=>{state.history=Object.entries(v||{}).sort((a,b)=>(b[1].at||0)-(a[1].at||0)||b[0].localeCompare(a[0])).map(([,h])=>h);render();});
   }catch{stopSession();gate('接続設定を確認してください');}
 }
 let dataRevision=0, workRevision=0;
 function receiveData(v){
   dataRevision++;sourceData=v;autoShare=readShare(v);dataLoaded=true;reconcileOutside();render();
-  if($('detail').open&&SHARE_IDS.has(selected))showDetail(selected);
+  refreshOpenDetail();
+}
+function refreshOpenDetail(){
+  if(!$('detail').open)return;
+  if(shown(selected))showDetail(selected);
+  else $('detail').close();
 }
 function receiveWork(v){workRevision++;state.work=v||{};}
 function shareWorkIn(patch){
@@ -384,13 +391,16 @@ async function recoverShareWork(key,gen,op,shares){
     else if(operation===op)$('save-status').textContent='作業状態を保存できず、最新の表示を確認できませんでした。接続を確認してください';
   }
 }
+function historyPatch(key,label,byName){
+  const id=push(ref(db,'s/'+key+'/history')).key;
+  return {['history/'+id]:{at:serverTimestamp(),label,byName}};
+}
 function sendPatch(label,patch,before,{undo=false}={}){
   if(overview)return;
   if(!root||!ready){$('save-status').textContent='データの初回読み込み完了後に操作してください';return;}
   const target=root, key=accessKey, gen=generation, op=++operation, shares=shareWorkIn(patch);
   const previousUndo=state.undo;
-  const historyKey=push(ref(db,'s/'+accessKey+'/history')).key;
-  patch['history/'+historyKey]={at:serverTimestamp(),label,byName:deviceName};
+  Object.assign(patch, historyPatch(key,label,deviceName));
   state.undo=undo?null:{label,restore:before};
   pendingWrites++;$('save-status').textContent=connected?'送信中…':'未送信：再接続待ち（ページを閉じないでください）';render();
   const started=performance.now();
@@ -428,13 +438,20 @@ $('access-form').onsubmit=e=>{
   accessKey=k;prefSet('key',k);connect(n);
 };
 $('logout').onclick=()=>{if(pendingWrites||ownStaffPending){$('save-status').textContent='送信完了後にログアウトしてください';return;}if(!confirm('この端末からログアウトし、保存した店舗共通パスワードを忘れさせますか？再び利用するにはQRコードまたは店舗共通パスワードが必要です。'))return;stopSession();accessKey='';prefSet('key','');gate();};
+const MEMO_MARK='メモ';
+const memoMark=()=>'<span class="memo-mark '+(MEMO_MARK==='メモ'?'badge':'emoji')+'">'+MEMO_MARK+'</span>';
+const memoLegend='<span class="memo-legend">'+memoMark()+'＝申し送りあり（詳細で全文）</span>';
+document.querySelector('.legend').insertAdjacentHTML('beforeend',memoLegend);
+document.querySelector('main').insertAdjacentHTML('beforeend','<div class="mobile-memo-legend">'+memoLegend+'</div>');
+function reservationMemos(records){return records.filter(r=>typeof r?.memo==='string'&&r.memo.trim());}
 function classify(p){
  const v=vehicles().find(v=>v.reg===p.reg),records=Object.values(sourceData?.reservations?.[p.reg]||{});
  const now=jstParts(),today=dateKey(now),tomorrow=dateKey(jstParts(new Date(serverNow()+86400000)));
  const r=dataLoaded&&offsetReady?(p.auto?p.reservation:(records.find(r=>r.status==='予約'&&r.date>=today)||records.find(r=>r.status!=='予約'))):null;
  const kind=r?.status==='予約'?(r.date===today?'today':r.date===tomorrow?'tomorrow':'unknown'):'unknown';
  const delta=r?Number(String(r.time).slice(0,2))*60+Number(String(r.time).slice(3))-Number(now.hour)*60-Number(now.minute):Infinity;
- return {kind,v,r,soon:kind==='today'&&delta>=0&&delta<=CONFIG.soonMinutes};
+ const memoRows=!dataLoaded||!offsetReady?[]:reservationMemos(p.auto?[r]:records.filter(note=>note===r||(note.date>=today&&note.date<=tomorrow)));
+ return {kind,v,r,memoRows,soon:kind==='today'&&delta>=0&&delta<=CONFIG.soonMinutes};
 }
 function reservationLabel(r){const label=String(r.slot??'');return label+(r.est&&!label.endsWith('?')&&!label.endsWith('？')?'？':'');}
 function parseCreatedAt(value){
@@ -471,10 +488,10 @@ function workValue(id){
  const saved=state.work[id];
  return matchesWork(saved,autoShare[id]?.assign)?saved.state:0;
 }
-function tile(s){const p=shown(s.id),plan=state.plans[s.id]||'—',auto=s.area==='share';let inside=auto?'<span class="empty">自動表示</span>':overview?'':'<span class="empty">＋ 4桁入力</span>',cls='tile';if(p){const x=classify(p);cls+=' '+x.kind+(x.soon?' soon':'')+(collision(p)?' collision':'');inside='<span class="identity">'+(x.kind!=='unknown'?'<b class="tag '+x.kind+'">'+CONFIG[x.kind].label+'</b>':'')+'<strong class="number">'+esc(p.digits)+'</strong></span>'+(x.r?.equip?'<span class="equip" title="装備あり">◆</span>':'')+'<span class="sub">'+(x.r?esc(reservationLabel(x.r))+(x.r.review?' <small class="review">要確認</small>':'')+' · '+esc(x.r.time):(dataLoaded?'予定未確認':'データ読込中'))+(x.r&&state.plans[s.id]&&x.r.slot!==state.plans[s.id]?' <b title="配置指示と異なる">≠</b>':'')+'</span>'+(x.r&&x.r.status!=='予約'?'<span class="sub muted">出発済み？（'+esc(x.r.status)+'）</span>':'')+(p.flag==='unresolved'?'<span class="warn">要選択</span>':'')+(p.flag==='outside'?'<span class="sub">候補なし（保有外の可能性）</span>':'')+(x.v?.outside?'<span class="sub">保有外の候補</span>':'')+(collision(p)?'<span class="warn collision-note" title="取り違え注意：同じ4桁">取り違え注意<span class="collision-suffix">：同じ4桁</span></span>':'');}
+function tile(s){const p=shown(s.id),plan=state.plans[s.id]||'—',auto=s.area==='share';let inside=auto?'<span class="empty">自動表示</span>':overview?'':'<span class="empty">＋ 4桁入力</span>',cls='tile';if(p){const x=classify(p);cls+=' '+x.kind+(x.soon?' soon':'')+(collision(p)?' collision':'');inside='<span class="identity">'+(x.kind!=='unknown'?'<b class="tag '+x.kind+'">'+CONFIG[x.kind].label+'</b>':'')+'<strong class="number">'+esc(p.digits)+'</strong>'+(x.memoRows.length?memoMark():'')+'</span>' +(x.r?.equip?'<span class="equip" title="装備あり">◆</span>':'')+'<span class="sub">'+(x.r?esc(reservationLabel(x.r))+(x.r.review?' <small class="review">要確認</small>':'')+' · '+esc(x.r.time):(dataLoaded?'予定未確認':'データ読込中'))+(x.r&&state.plans[s.id]&&x.r.slot!==state.plans[s.id]?' <b title="配置指示と異なる">≠</b>':'')+'</span>'+(x.r&&x.r.status!=='予約'?'<span class="sub muted">出発済み？（'+esc(x.r.status)+'）</span>':'')+(p.flag==='unresolved'?'<span class="warn">要選択</span>':'')+(p.flag==='outside'?'<span class="sub">候補なし（保有外の可能性）</span>':'')+(x.v?.outside?'<span class="sub">保有外の候補</span>':'')+(collision(p)?'<span class="warn collision-note" title="取り違え注意：同じ4桁">取り違え注意<span class="collision-suffix">：同じ4桁</span></span>':'');}
  const workDisabled=overview||!p?.assign||!ready;
- const band=s.area==='wait'?'<span class="wait-plan-band'+(state.plans[s.id]?'':' no-plan')+'">'+(state.plans[s.id]?'指示 '+esc(plan):'指示なし')+'</span>':'';
- return '<div class="slot"><span class="place-label" data-plan="'+esc(plan)+'">'+esc(locationName(s.id))+'</span>'+band+'<button class="'+cls+'" '+(auto&&!p?'disabled ':'')+'data-slot="'+s.id+'" aria-label="'+esc(locationName(s.id)+(p?' '+p.digits+' 詳細':auto?' 空き枠（自動表示）':overview?' 空き枠（閲覧専用）':' 4桁入力'))+'">'+inside+'</button>'+(auto?'<button class="work-state" '+(workDisabled?'disabled ':'')+'data-work="'+s.id+'" data-state="'+workValue(s.id)+'">'+CONFIG.work[workValue(s.id)]+(workDisabled?'':' ↻')+'</button>':'')+'</div>';}
+ const band=s.area==='wait'?'<span class="wait-plan-band'+(state.plans[s.id]?((plan.length>=12||plan.replace(/[^\x00-\x7F]/g,'aa').length>=17)?' long-plan':''):' no-plan')+'">'+(state.plans[s.id]?'指示 '+esc(plan):'指示なし')+'</span>':'';
+ return '<div class="slot"><span class="place-label" data-plan="'+esc(plan)+'">'+esc(locationName(s.id))+'</span>'+band+'<button class="'+cls+'" '+(auto&&!p?'disabled ':'')+'data-slot="'+s.id+'" aria-label="'+esc(locationName(s.id)+(p?' '+p.digits+(classify(p).memoRows.length?' 申し送りメモあり':'')+' 詳細':auto?' 空き枠（自動表示）':overview?' 空き枠（閲覧専用）':' 4桁入力'))+'">'+inside+'</button>'+(auto?'<button class="work-state" '+(workDisabled?'disabled ':'')+'data-work="'+s.id+'" data-state="'+workValue(s.id)+'">'+CONFIG.work[workValue(s.id)]+(workDisabled?'':' ↻')+'</button>':'')+'</div>';}
 function section(area,body){const [name,bg,head]=CONFIG.areas[area];return '<section id="area-'+area+'" class="area '+area+(active===area?' active':'')+'" style="--ground:'+bg+';--head:'+head+'"><h2>'+name+'<small>'+SLOTS.filter(s=>s.area===area).length+'枠'+(area==='wait'?' / 指示32・閲覧のみ':'')+'</small></h2><div class="content">'+body+'</div></section>';}
 function spatialTile(s,mode){
 let html=tile(s),after;
@@ -496,18 +513,26 @@ return html;
 function subArea(){const a=SLOTS.filter(s=>s.area==='sub');return section('sub','<div class="sub-layout">'+a.slice(0,8).map((s,i)=>'<div class="sub-position" style="grid-column:'+(i===0?2:i===1?3:(i-2)%3+1)+'">'+spatialTile(s,'sub-row')+'</div>').join('')+'<div class="sub-tail">'+a.slice(8).map(s=>spatialTile(s,'sub-tail')).join('')+'</div></div>');}
 function simple(area){return section(area,'<div class="simple-grid">'+SLOTS.filter(s=>s.area===area).map(tile).join('')+'</div>');}
 function render(){
+ renderQueue();
  $('pending-send').hidden=pendingWrites===0;renderErase();
-renderDataStamp();placementGate();$('undo').disabled=overview||!state.undo||pendingWrites>0||!ready;
+renderDataStamp();inputGate();$('undo').disabled=overview||!state.undo||pendingWrites>0||!ready;
 $('tabs').innerHTML=Object.entries({vertical:CONFIG.areas.vertical,...CONFIG.areas}).map(([a,[n,,c]])=>'<button style="--tab:'+c+'" data-tab="'+a+'" aria-selected="'+(active===a)+'">'+n+'</button>').join('');
 const wait=SLOTS.filter(s=>s.area==='wait');let w='';
 for(let i=0;i<32;i+=2){const n=wait[i].label.replace('左','');w+='<div class="wait-row"><div class="wait-mobile-heading">'+n+'</div>'+tile(wait[i])+tile(wait[i+1])+'</div>';}
 const dep=SLOTS.filter(s=>s.area==='depart');
 const departure=dep.map((s,i)=>{const left=i<7,row=left?i+1:i-6;return '<div class="dep-position" style="grid-column:'+(left?1:2)+';grid-row:'+row+(s.label==='①'?' / span 2':'')+'">'+spatialTile(s,left?'left':'right')+'</div>';}).join('');
-$('map').innerHTML='<div class="column far-left">'+simple('vertical')+'</div><div class="column left">'+section('wait',w)+'</div><div class="column middle">'+section('depart','<div class="dep-grid">'+departure+'</div>')+'<div class="mini-two">'+simple('fuel')+simple('wash')+'</div></div><div class="column right"><div class="landmark">レンタカー共同店舗<br><small>位置の目印・データなし</small></div>'+simple('roof')+subArea()+simple('share')+'</div>';
-fitOverview();
-$('history').innerHTML=state.history.length?state.history.filter(h=>typeof h?.at==='number'&&h.at>=serverNow()-HISTORY_TTL).map(h=>'<li>'+esc((typeof h.at==='number'?new Date(h.at).toLocaleTimeString('ja-JP'):'送信待ち')+' / '+h.label+' / '+(h.byName||'名称未設定'))+'</li>').join(''):'<li>操作はまだありません</li>';
+const mapHtml='<div class="column far-left">'+simple('vertical')+'</div><div class="column left">'+section('wait',w)+'</div><div class="column middle">'+section('depart','<div class="dep-grid">'+departure+'</div>')+'<div class="mini-two">'+simple('fuel')+simple('wash')+'</div></div><div class="column right"><div class="landmark">レンタカー共同店舗<br><small>位置の目印・データなし</small></div>'+simple('roof')+subArea()+simple('share')+'</div>';
+renderParkingMap(mapHtml);fitOverview();
+ const historyHtml=state.history.filter(h=>typeof h?.at==='number'&&h.at>=serverNow()-HISTORY_TTL).map(h=>'<li>'+esc(historyTime.format(h.at)+' / '+h.label+' / '+(h.byName||'名称未設定'))+'</li>').join('')||'<li>操作はまだありません</li>';
+ const historyList=$('history');if(historyList.renderedHtml!==historyHtml){historyList.renderedHtml=historyHtml;historyList.innerHTML=historyHtml;}
 }
-function openEditor(id){if(overview||SHARE_IDS.has(id))return;selected=id;$('edit-place').textContent=locationName(id);$('digits').value='';$('input-error').textContent='';placementGate();$('editor').showModal();if(!matchMedia('(pointer:coarse)').matches&&!navigator.maxTouchPoints)$('digits').focus();}
+function inputGate(){
+ if(!queueInput)return placementGate();
+ const error=canQueue()?'':'受付順がまだ利用できません';
+ $('submit').disabled=!!error;$('input-error').textContent=error;return !error;
+}
+function openEditor(id){if(overview||SHARE_IDS.has(id))return;selected=id;openInput(locationName(id),false);}
+function openInput(label,forQueue){queueInput=forQueue;$('unresolved').hidden=forQueue;$('edit-place').textContent=label;$('digits').value='';$('input-error').textContent='';inputGate();$('editor').showModal();if(!matchMedia('(pointer:coarse)').matches&&!navigator.maxTouchPoints)$('digits').focus();}
 function closeAll(){for(const d of document.querySelectorAll('dialog[open]'))d.close();}
 function ask(title,text,fn){$('confirm-title').textContent=title;$('confirm-text').textContent=text;confirmAction=fn;$('confirm').showModal();}
 for(const id of ['detail','editor','picker']){
@@ -526,19 +551,19 @@ $('open-slot-area').onclick=()=>{
 };
 function put(p){if(overview||SHARE_IDS.has(selected)||!placementGate())return;const old=p.reg?Object.keys(state.placements).find(id=>id!==selected&&state.placements[id].reg===p.reg):null;const target=selected;const finish=()=>{if(!placementGate())return;commit((old?'移動 '+locationName(old)+' → ': '配置 ')+locationName(target)+' / '+p.digits,()=>{if(old)delete state.placements[old];state.placements[target]=clone(p);});};closeAll();if(old)ask('車両の移動確認','この車両は'+locationName(old)+'にあります。移動しますか？（移動先：'+locationName(target)+'）',finish);else finish();}
 function choose(digits){if(overview||SHARE_IDS.has(selected)||!placementGate())return;const candidates=vehicles().filter(v=>v.digits===digits);pending=digits;if(candidates.length===1)return put({digits,reg:candidates[0].reg});if(candidates.length===0)return put({digits,reg:null,flag:'outside'});closeAll();$('candidates').innerHTML=candidates.map(v=>'<button class="candidate" data-reg="'+esc(v.reg)+'"><strong>'+esc(v.name)+' / '+esc(v.full)+'</strong>クラス '+esc(v.class)+' · 管理店舗 '+esc(v.store)+'</button>').join('');$('picker').showModal();}
-function showDetail(id){selected=id;const p=shown(id),auto=SHARE_IDS.has(id);if(!p){if(auto)$('detail').close();else openEditor(id);return;}const x=classify(p);$('detail-title').textContent=locationName(id)+' / '+p.digits;const rows=[['車名',x.v?.name||'未確定'],['フル車番',x.v?.full||'未確定（4桁 '+p.digits+'）'],['出発',x.r?(x.kind==='today'?'今日':x.kind==='tomorrow'?'明日':x.r.date)+' '+x.r.time:(dataLoaded?'予定未確認':'データ読込中')],['便・時刻枠',x.r?reservationLabel(x.r):'—'],['装備',x.r?.equip||'なし'],['契約状態',x.r?.status||'未確認'],['クラス',x.v?.class||'未確認'],['管理店舗',x.v?.store||'未確認'],['注意',[p.flag==='unresolved'?'要選択':p.flag==='outside'?'候補なし（保有外の可能性）':'',collision(p)?'取り違え注意：別の枠にも同じ4桁あり':'',x.r?.status!=='予約'&&x.r?'出発済み？':'',x.v?.outside?'保有外の車両候補':'',x.r?.review?'要確認':'',x.r?.est?'推定？':''].filter(Boolean).join(' / ')||'—']];$('detail-body').innerHTML='<dl class="detail-grid">'+rows.map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(v)+'</dd>').join('')+'</dl><p class="help">装備：C＝チャイルドシート、J＝ジュニアシート、B＝ベビーシート</p>';$('change').hidden=overview||auto;$('clear').hidden=overview||auto;$('resolve').hidden=overview||auto||p.flag!=='unresolved';$('detail-readonly').hidden=!overview&&!auto;$('detail-readonly').textContent=auto?'カーシェアは予約から自動表示します':'入力はエリア別表示で行います';$('detail').showModal();}
+function showDetail(id){selected=id;const p=shown(id),auto=SHARE_IDS.has(id);if(!p){if(auto)$('detail').close();else openEditor(id);return;}const x=classify(p);$('detail-title').textContent=locationName(id)+' / '+p.digits;const rows=[['車名',x.v?.name||'未確定'],['フル車番',x.v?.full||'未確定（4桁 '+p.digits+'）'],['出発',x.r?(x.kind==='today'?'今日':x.kind==='tomorrow'?'明日':x.r.date)+' '+x.r.time:(dataLoaded?'予定未確認':'データ読込中')],['便・時刻枠',x.r?reservationLabel(x.r):'—'],['装備',x.r?.equip||'なし'],...x.memoRows.map(r=>[x.memoRows.length===1&&r===x.r?'申し送りメモ':'申し送りメモ '+r.date+' '+r.time,r.memo,true]),['契約状態',x.r?.status||'未確認'],['クラス',x.v?.class||'未確認'],['管理店舗',x.v?.store||'未確認'],['注意',[p.flag==='unresolved'?'要選択':p.flag==='outside'?'候補なし（保有外の可能性）':'',collision(p)?'取り違え注意：別の枠にも同じ4桁あり':'',x.r?.status!=='予約'&&x.r?'出発済み？':'',x.v?.outside?'保有外の車両候補':'',x.r?.review?'要確認':'',x.r?.est?'推定？':''].filter(Boolean).join(' / ')||'—']];$('detail-body').innerHTML='<dl class="detail-grid">'+rows.map(([k,v,memo])=>'<dt>'+esc(k)+'</dt><dd'+(memo?' class="reservation-memo"':'')+'>'+esc(v)+'</dd>').join('')+'</dl><p class="help">装備：C＝チャイルドシート、J＝ジュニアシート、B＝ベビーシート</p>';$('change').hidden=overview||auto;$('clear').hidden=overview||auto;$('resolve').hidden=overview||auto||p.flag!=='unresolved';$('detail-readonly').hidden=!overview&&!auto;$('detail-readonly').textContent=auto?'カーシェアは予約から自動表示します':'入力はエリア別表示で行います';$('detail').showModal();}
 $('keys').innerHTML=['1','2','3','4','5','6','7','8','9','消去','0','⌫'].map(k=>'<button type="button" data-key="'+k+'">'+k+'</button>').join('');
 $('keys').onclick=e=>{const k=e.target.dataset.key;if(!k)return;const input=$('digits');input.value=k==='消去'?'':k==='⌫'?input.value.slice(0,-1):(input.value+k).slice(0,4);};
 $('digits').oninput=e=>{e.target.value=e.target.value.replace(/[^0-9]/g,'').slice(0,4);};
 $('digits').onkeydown=e=>{if(e.key==='Enter')$('submit').click();};
-$('submit').onclick=()=>{if(!placementGate())return;const d=$('digits').value;if(!/^[0-9]{4}$/.test(d)){$('input-error').textContent='数字4桁を入力してください';return;}choose(d);};
+$('submit').onclick=()=>{if(!inputGate())return;const d=$('digits').value;if(!/^[0-9]{4}$/.test(d)){$('input-error').textContent='数字4桁を入力してください';return;}if(queueInput){closeAll();queueInput=false;queueChange({type:'add',digits:d});}else choose(d);};
 $('candidates').onclick=e=>{const b=e.target.closest('[data-reg]');if(b)put({digits:pending,reg:b.dataset.reg});};
-$('unresolved').onclick=()=>put({digits:pending,reg:null,flag:'unresolved'});
+$('unresolved').onclick=()=>{if(!queueInput)put({digits:pending,reg:null,flag:'unresolved'});};
 $('confirm').addEventListener('cancel',e=>e.preventDefault());
 $('confirm-yes').onclick=()=>{const fn=confirmAction;confirmAction=null;$('confirm').close();if(fn)fn();};
 $('confirm-no').onclick=()=>{confirmAction=null;$('confirm').close();};
 $('change').onclick=()=>{$('detail').close();openEditor(selected);};
-$('resolve').onclick=()=>{if(!overview&&!SHARE_IDS.has(selected)&&state.placements[selected])choose(state.placements[selected].digits);};
+$('resolve').onclick=()=>{if(!overview&&!SHARE_IDS.has(selected)&&state.placements[selected]){queueInput=false;$('unresolved').hidden=false;choose(state.placements[selected].digits);}};
 $('clear').onclick=()=>{const id=selected;if(overview||SHARE_IDS.has(id))return;closeAll();commit('クリア '+locationName(id),()=>{delete state.placements[id];});};
 $('undo').onclick=()=>{
   if(overview||!state.undo||pendingWrites||!ready)return;
@@ -570,13 +595,13 @@ $('erase').onclick=()=>{if(!adminInSession||!adminPassword||eraseBlockReason())r
   update(target,{placements:null,work:null,plans:null,['adm/'+adminPassword+'/set']:serverTimestamp(),['history/'+key]:{at:serverTimestamp(),label:'全消去',byName:deviceName}}).then(()=>{if(gen===generation){state.undo=null;$('save-status').textContent='送信完了 '+((performance.now()-started)/1000).toFixed(1)+'秒';if(adminGen===adminGeneration)$('admin-error').textContent='全消去しました';}}).catch(e=>{if(gen===generation){const message='全消去できません：'+(isPermissionDenied(e)?'管理者権限を確認してください':'接続を確認してください');$('save-status').textContent=message;if(adminGen===adminGeneration)$('admin-error').textContent=message;}}).finally(()=>{eraseSending=false;pendingWrites--;render();});
 });};
 document.addEventListener('click',e=>{const close=e.target.closest('[data-close]');if(close)$(close.dataset.close).close();const tab=e.target.closest('[data-tab]');if(tab)selectArea(tab.dataset.tab);const work=e.target.closest('[data-work]');if(work&&!work.disabled&&!overview){const id=work.dataset.work,p=autoShare[id];if(p?.assign)commit(locationName(id)+' 作業状態を変更',()=>{state.work[id]={state:(workValue(id)+1)%3,assign:p.assign};});}const b=e.target.closest('[data-slot]');if(b&&!b.disabled&&!longPressed){const id=b.dataset.slot;if(shown(id))showDetail(id);else if(!SHARE_IDS.has(id)){if(overview)showEmptyHint(id);else openEditor(id);}}longPressed=false;});
-function selectArea(area){active=area;render();}
+function selectArea(area){closeAll();queueInput=false;active=area;render();}
 let swipeStart=null,swiped=false;
 const swipeEnabled=()=>!overview&&compactHeader.matches&&$('access-gate').hidden&&$('admin-gate').hidden&&!document.querySelector('dialog[open]');
 document.addEventListener('touchstart',e=>{
   if(e.touches.length!==1){swipeStart=null;clearTimeout(timer);return;}
   swipeStart=null;
-  if(!swipeEnabled()||e.target.closest('#tabs,input,textarea,select,[contenteditable]'))return;
+  if(!swipeEnabled()||e.target.closest('.tab-strip,input,textarea,select,[contenteditable]'))return;
   const {identifier,clientX:x,clientY:y}=e.touches[0];
   if(x<=24||x>=document.documentElement.clientWidth-24)return;
   swipeStart={identifier,x,y,time:performance.now(),area:active};
@@ -602,9 +627,170 @@ let timer=null,longPressed=false;
 document.addEventListener('pointerdown',e=>{swiped=false;clearTimeout(timer);if(e.pointerType==='touch'&&!e.isPrimary)return;const b=e.target.closest('[data-slot]');if(b&&shown(b.dataset.slot))timer=setTimeout(()=>{longPressed=true;showDetail(b.dataset.slot);},600);});
 for(const type of ['pointerup','pointercancel','pointermove'])document.addEventListener(type,()=>clearTimeout(timer));
 window.addEventListener('beforeunload',e=>{if(pendingWrites){e.preventDefault();e.returnValue='';}});
-function recheckTime(){render();if($('detail').open)showDetail(selected);}
+function recheckTime(){tickQueue();render();refreshOpenDetail();}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)recheckTime();});
 setInterval(recheckTime,60000);
+// D57: 受付順は駐車枠と別管理。確定した操作のみ共有履歴に追記する。
+const QUEUE_DAY=86400000, QUEUE_JST=32400000;
+const QUEUE_TAB='出庫待ち順', QUEUE_LIMIT=1024, QUEUE_UNDO_MS=10000;
+let parkingArea='wait';
+let queueUndoTimer=0;
+let queueStore=null, queueClock=null, queueTimer=0, queueDay=null, queueUndo=null, queueBusy=false, queueNote='', queueWarn=false, queueInput=false, queueCleanup=new Set();
+const queueNow=()=>queueClock&&queueClock.ms+(performance.now()-queueClock.mono);
+const queueDayAt=ms=>Math.floor((ms+QUEUE_JST)/QUEUE_DAY)*QUEUE_DAY-QUEUE_JST;
+const queueRows=day=>Object.entries(day?.rows||{}).filter(([,r])=>r).sort(([a],[b])=>Number(a)-Number(b));
+const waitingRows=day=>queueRows(day).filter(([,r])=>r.status==='waiting');
+const canQueue=()=>!!(root&&ready&&connected&&queueStore&&queueClock&&queueDay===queueDayAt(queueNow())&&!queueBusy);
+const queueDocked=()=>desktopType.matches&&!overview;
+function renderParkingMap(html){
+ const map=$('map'),panel=$('queue-panel');
+ if(!queueDocked()){
+   if(panel.parentElement===map)$('map-frame').before(panel);
+   map.innerHTML=html;return;
+ }
+ // Keep the live queue, input focus and undo mounted across parking redraws.
+ const next=document.createElement('template');next.innerHTML=html;
+ const columns=[...next.content.children];
+ for(const col of columns){
+   const old=map.querySelector('.'+col.classList[1]);
+   if(old)old.replaceWith(col);else map.append(col);
+ }
+ if(panel.parentElement!==map)columns[3].before(panel);
+}
+function clearQueueUndo(){clearTimeout(queueUndoTimer);queueUndo=null;}
+function resetQueue(){
+ clearTimeout(queueTimer);clearQueueUndo();queueStore=queueClock=queueDay=null;queueBusy=queueWarn=queueInput=false;queueNote='';queueCleanup.clear();
+ $('queue-inline-digits').value='';
+}
+function tickQueue(){
+ if(!queueClock)return;
+ const now=queueNow(),day=queueDayAt(now);
+ if(day!==queueDay){
+   if(queueDay!==null){if(queueInput)closeAll();queueInput=false;$('queue-inline-digits').value='';queueNote='日付が変わりました（日本時間）';queueWarn=false;}
+   queueDay=day;clearQueueUndo();
+ }
+ clearTimeout(queueTimer);queueTimer=setTimeout(tickQueue,Math.max(10,day+QUEUE_DAY-now));
+ renderQueue();pruneQueue();
+}
+function pruneQueue(){
+ if(!root||!ready||!connected||!queueStore||queueDay===null)return;
+ const paths=Object.keys(queueStore).filter(k=>/^\d{13}$/.test(k)&&Number(k)<queueDay&&!queueCleanup.has(k));
+ for(const k of paths){
+   queueCleanup.add(k);const gen=generation;
+   update(root,{['queue/'+k]:null}).catch(()=>{
+      // 同時整理や境界付近の時計差。現行日の表示・操作は止めない。次の再接続で再試行。
+      if(gen===generation&&!queueStore?.[k])queueCleanup.delete(k);
+   });
+ }
+}
+function queueMessage(text,warn=false){queueNote=text;queueWarn=warn;renderQueue();}
+function renderQueue(){
+ const docked=queueDocked(),panel=$('queue-panel');
+ if(docked&&active==='queue'){closeAll();queueInput=false;active=parkingArea;}
+ const tabView=!overview&&!docked&&active==='queue',visible=docked||tabView;
+ panel.hidden=!visible;panel.classList.toggle('queue-docked',docked);panel.classList.toggle('area',docked);
+ panel.setAttribute('aria-labelledby',docked?'queue-docked-heading':'queue-heading');
+ $('queue-docked-heading').hidden=$('queue-inline').hidden=!docked;
+ $('map-frame').hidden=tabView;document.body.classList.toggle('queue-view',tabView);
+ const tab=$('queue-tab');tab.hidden=docked;tab.setAttribute('aria-selected',String(tabView));
+ if(!visible)return;
+ $('queue-inline-add').disabled=$('queue-add').disabled=!canQueue();
+ $('queue-live').classList.toggle('danger',queueWarn);
+ const note=queueNote||(!connected?'切断中：追加・消去・復帰はできません':!queueStore||queueDay===null?'受付順を読み込み中':'');
+ if($('queue-live').textContent!==note)$('queue-live').textContent=note;
+ if(queueUndo&&performance.now()>=queueUndo.until)clearQueueUndo();
+ const undo=$('queue-undo');undo.hidden=!queueUndo;undo.disabled=!canQueue();if(queueUndo)undo.textContent=queueUndo.digits+' を元に戻す';
+ if(queueBusy&&queueUndo)undo.disabled=true;
+ if(queueInput&&$('editor').open)inputGate();
+ const allowed=canQueue(), waiting=waitingRows(queueStore?.[queueDay]);
+ const byDigits=new Map();for(const v of Object.values(sourceData?.vehicles||{}))byDigits.set(v.d4,(byDigits.get(v.d4)||0)+1);
+ const html=waiting.map(([id,p],index)=>{
+   const digits=esc(p.digits);
+   const duplicate=byDigits.get(p.digits)>1?'<span class="warn queue-duplicate" title="取り違え注意：同じ4桁">重複</span>':'';
+   return `<li class="queue-row" data-row="${esc(id)}"><div class="queue-car"><span class="queue-rank">${index+1}</span><strong>${digits}</strong>${duplicate}</div><button type="button" data-queue-id="${esc(id)}" aria-label="${digits} を消す" ${allowed?'':'disabled'}>消す</button></li>`;
+ }).join('');
+ const list=$('queue-waiting');if(list.queueHtml!==html){
+   const focus=list.contains(document.activeElement)?document.activeElement.dataset.queueId:null;
+   list.queueHtml=html;list.innerHTML=html;
+   if(focus)Array.from(list.querySelectorAll('[data-queue-id]')).find(b=>b.dataset.queueId===focus)?.focus();
+ }
+ $('queue-size').textContent=`待ち ${waiting.length} 件`;
+ $('queue-docked-size').textContent=`${waiting.length}件`;
+ $('queue-empty').hidden=waiting.length>0||!queueStore||queueDay===null;
+}
+function openQueueInput(){
+ if(!canQueue())return;
+ openInput('出庫待ちの末尾に追加',true);
+}
+async function queueChange(action){
+ if(!canQueue()||(action.until!==undefined&&performance.now()>=action.until))return;
+   if(action.day!==undefined&&action.day!==queueDay)return;
+   const day=queueDay, gen=generation, target=root, key=accessKey, actor=deviceName;
+ queueBusy=true;pendingWrites++;queueNote=action.type==='add'?'登録中…':'送信中…';queueWarn=false;
+ let answer;
+ try{
+   render();
+   const result=await runTransaction(ref(db,'s/'+accessKey+'/queue/'+day),current=>{
+     answer=null;
+     if(gen!==generation||!queueClock||queueDayAt(queueNow())!==day)return;
+     const rows=Object.fromEntries(queueRows(current));
+     if(action.type==='add'){
+       const count=(current?.count||0)+1;
+       if(count>QUEUE_LIMIT){answer={full:true};return current;}
+       rows[count]={digits:action.digits,status:'waiting',rev:1};
+       answer={added:true};return {start:day,count,rows,op:String(count),version:(current?.version||0)+1};
+     }
+     const r=rows[action.id];
+     // The SDK may initially supply null (uncached); return it to ask the server for the current value.
+     if(!current){answer={conflict:true};return current;}
+     if(!r||r.rev!==action.rev||r.status!==action.from){answer={conflict:true};return current;}
+     rows[action.id]={...r,status:action.to,rev:r.rev+1};answer={changed:true,digits:r.digits,rev:r.rev+1};
+     return {...current,rows,op:String(action.id),version:current.version+1};
+   },{applyLocally:false});
+   if(gen===generation&&queueDay===day){
+     if(!result.committed){queueMessage('未反映：日付が変わっていないか確認してください',true);return;}
+     if(answer?.full){queueMessage('本日の受付上限に達しました。責任者に連絡してください',true);return;}
+     if(answer?.conflict){if(action===queueUndo)clearQueueUndo();queueMessage('他の端末で更新済みです。現在の一覧を確認してください',true);return;}
+     if(answer?.changed&&action.to==='removed'){
+       clearQueueUndo();queueUndo={type:'status',day,id:action.id,digits:answer.digits,rev:answer.rev,from:'removed',to:'waiting',until:performance.now()+QUEUE_UNDO_MS};
+       queueUndoTimer=setTimeout(()=>{clearQueueUndo();renderQueue();},QUEUE_UNDO_MS);
+     }else if(action===queueUndo)clearQueueUndo();
+     queueMessage('');
+   }
+   if(result.committed&&(answer?.added||answer?.changed)){
+     const digits=answer.added?action.digits:answer.digits;
+     const event=answer.added?'受付':action.to==='removed'?'消す':'元に戻す';
+     // 日単位の条件付き更新を先に確定。履歴のため店舗全体を取引対象にしない。
+     pendingWrites++;render();
+     update(target,historyPatch(key,`出庫待ち順：${digits} ${event}`,actor)).catch(()=>{
+       if(gen===generation)queueMessage('共有履歴に記録できなかった操作があります',true);
+     }).finally(()=>{pendingWrites--;render();});
+   }
+ }catch{
+   if(gen===generation&&queueDay===day)queueMessage('未反映：接続と日本時間の日付を確認して再操作してください',true);
+ }finally{
+   pendingWrites--;
+   if(gen===generation)queueBusy=false;
+   render();
+ }
+}
+$('queue-tab').onclick=()=>{if(queueDocked()||overview)return;if(active!=='queue')parkingArea=active;selectArea('queue');};
+$('queue-inline').onsubmit=e=>{
+ e.preventDefault();
+ const input=$('queue-inline-digits'),digits=input.value;
+ if(!queueDocked()||!canQueue()||!/^\d{4}$/.test(digits))return;
+ input.value='';input.focus({preventScroll:true});queueChange({type:'add',digits});
+};
+$('queue-back').onclick=()=>{selectArea(parkingArea);scrollTo(0,0);const target=compactHeader.matches?$('tabs').querySelector('[aria-selected=true]'):$('map').querySelector('button:not([disabled])');target?.focus({preventScroll:true});};
+$('queue-add').onclick=openQueueInput;
+$('queue-undo').onclick=()=>{if(queueUndo)queueChange(queueUndo);};
+$('queue-waiting').onclick=e=>{
+ const button=e.target.closest('[data-queue-id]');if(!button||button.disabled)return;
+ const id=button.dataset.queueId,r=queueStore?.[queueDay]?.rows?.[id];
+ if(r?.status==='waiting')queueChange({type:'status',day:queueDay,id,rev:r.rev,from:r.status,to:'removed'});
+};
+$('queue-tab').textContent=QUEUE_TAB;
+
 setNameDays(null);render();if(accessKey)connect();else gate();
 </script>
 <style>
@@ -763,6 +949,110 @@ body.overview{background:#323941}.overview footer>.help{color:#e2e8f0}
 :is(.overview,.desktop-type) #map .dep-position>.slot>.tile{height:auto;min-height:100%}
 :is(.overview,.desktop-type) :is(.legend,.legend .tag,#logout){font-size:var(--map-small)}
 @container (width < 148px){:is(.overview,.desktop-type) #area-sub .collision-suffix{display:none}}
+.memo-mark{display:inline-block;flex:none;font:700 12px/1.15 'Yu Gothic UI','Meiryo',sans-serif;white-space:nowrap}
+.memo-mark.badge{color:#000;background:#FFD84D;border-radius:4px;padding:1px 2px}
+.memo-mark.emoji{font:18px/1 'Segoe UI Emoji',sans-serif}
+.memo-legend{font-size:12px}.mobile-memo-legend{display:none}@media (max-width:600px),(pointer:coarse) and (max-height:600px){body:not(.overview) header .memo-legend{display:none}body:not(.overview) .mobile-memo-legend{display:block;margin-top:8px}}
+.tile:has(.memo-mark) .identity{padding-right:0}
+.detail-grid .reservation-memo{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;font-size:14px}
+/* D57: 固定幅ではなく文字の必要分だけ確保。駐車タブは従来どおり横にスクロール。 */
+.tab-strip{display:flex;align-items:start;gap:6px}.tab-strip #tabs{min-width:0;flex:1 1 0;width:100%}
+#queue-tab{margin:5px 0 10px;white-space:nowrap;flex:none;border-bottom:4px solid #255e58;font-weight:700}
+#queue-tab[aria-selected="true"]{background:#255e58;border-color:#255e58;color:white}
+.overview .tab-strip{display:none}#queue-panel[hidden],#map-frame[hidden],#queue-undo[hidden]{display:none!important}
+.queue-view header .legend{display:none!important}#queue-back{margin-top:8px;color:#255e58;font-weight:700}
+.queue-view .tab-strip{position:sticky;top:0;z-index:2;background:#eef2f5}.queue-view footer>.help,.queue-view .mobile-memo-legend{display:none!important}
+#queue-panel{max-width:1080px;margin:0 auto;background:#fff;border:1px solid #c5d4d4;border-radius:9px;padding:16px}
+.queue-top{display:flex;justify-content:space-between;gap:8px;align-items:center}.queue-top h2{font-size:22px;margin:0}.queue-top p{margin:3px 0 0;color:#485b60;font-weight:700}.queue-top button{white-space:nowrap}
+.queue-feedback{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0}.queue-feedback:has(#queue-live:empty):not(:has(#queue-undo:not([hidden]))){display:none}
+#queue-live{color:#254f49;font-weight:700}#queue-live.danger{color:#a52628}#queue-undo{flex:none}
+#queue-waiting{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:7px}
+.queue-row{display:flex;justify-content:space-between;align-items:center;gap:12px;border:1px solid #d2dfe0;border-radius:7px;padding:8px 12px}
+.queue-car{display:flex;align-items:center;gap:7px}.queue-car strong{font-size:30px;font-variant-numeric:tabular-nums;line-height:1.12}.queue-duplicate{white-space:nowrap}
+.queue-rank{flex:0 0 36px;margin-inline-end:8px;text-align:right;color:#485b60;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.queue-row>button{flex:none;min-height:44px;padding-inline:14px}
+.queue-undo-bar:has(button:not([hidden])){position:fixed;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:4;max-width:calc(100% - 24px)}
+#queue-undo{background:#174b42;color:#fff;border:2px solid #fff;box-shadow:0 2px 8px #0005;font-weight:700;min-height:44px;white-space:nowrap}
+.queue-view:has(#queue-undo:not([hidden])) footer{padding-bottom:65px}
+.history #history{max-height:min(40vh,20rem);overflow-y:auto;overflow-wrap:anywhere}
+.queue-empty{color:#4c646c;margin:10px 0}
+@media(max-width:600px),(pointer:coarse) and (max-height:600px){
+ .tab-strip{position:sticky;top:0;z-index:2;background:#eef2f5}.tab-strip #tabs{position:static}
+ #queue-panel{padding:11px}.queue-top h2{font-size:19px}.queue-row{padding:6px 10px}.queue-car strong{font-size:28px}
+}
+
+/* PCエリア別のみ。出庫列を出発レーンの隣に保ち、右列から下げる。 */
+.desktop-type:not(.overview) #map {
+  --desk-vertical:clamp(154px,calc(154px + (100vw - 1460px) * .085),184px);
+  --desk-wait:clamp(342px,calc(342px + (100vw - 1452px) * .07),374px);
+  --desk-wait-long:640px;
+  --desk-depart:380px;
+  --desk-queue:172px;
+  --desk-right:500px;
+  --desk-right-wrapped:clamp(834px,calc(834px + (100vw - 1452px) * 1.15),1060px);
+  --wait-fit:var(--desk-wait);
+  --board-tracks:var(--desk-vertical) var(--wait-fit) var(--desk-depart) var(--desk-queue);
+  grid-template-columns:var(--board-tracks);
+  justify-content:start;
+}
+.desktop-type:not(.overview) #map:has(.wait-plan-band.long-plan) {
+  --wait-room:calc(100% - var(--desk-vertical) - var(--desk-depart) - var(--desk-queue) - 36px);
+  /* 長い指示だけ、出庫列を残して使える幅を上限640pxまで待機へ。 */
+  --wait-fit:min(var(--wait-room),var(--desk-wait-long));
+}
+.desktop-type:not(.overview) #map > .right {
+  grid-column:2 / -1;width:min(100%,var(--desk-right-wrapped));
+  grid-template-columns:minmax(0,1fr) minmax(0,1.58fr);
+}
+.desktop-type:not(.overview) #map > .right .landmark{grid-column:1/-1}
+@media (min-width:1650px) {
+  .desktop-type:not(.overview) #map:not(:has(.wait-plan-band.long-plan)) {grid-template-columns:var(--board-tracks) minmax(405px,var(--desk-right))}
+  .desktop-type:not(.overview) #map:not(:has(.wait-plan-band.long-plan)) > .right {grid-column:5;width:auto;grid-template-columns:1fr}
+  .desktop-type:not(.overview) #map:not(:has(.wait-plan-band.long-plan)) > .right .landmark {grid-column:auto}
+}
+@media (min-width:1790px) {
+  .desktop-type:not(.overview) #map:has(.wait-plan-band.long-plan) {
+    --wait-room:calc(100% - var(--desk-vertical) - var(--desk-depart) - var(--desk-queue) - 48px - var(--desk-right));
+    grid-template-columns:var(--board-tracks) minmax(405px,var(--desk-right));
+  }
+  .desktop-type:not(.overview) #map:has(.wait-plan-band.long-plan) > .right {grid-column:5;width:auto;grid-template-columns:1fr}
+  .desktop-type:not(.overview) #map:has(.wait-plan-band.long-plan) > .right .landmark {grid-column:auto}
+}
+@media (1180px <= width < 1420px) {
+  /* 長文のときだけ外余白を待機に回し、出発レーンと出庫列を残す。 */
+  .desktop-type:not(.overview) main:has(.wait-plan-band.long-plan) {padding-inline:4px}
+}
+@media (600px < width < 1180px) {
+  .desktop-type:not(.overview) #map {
+    grid-template-columns:var(--desk-vertical) minmax(0,var(--desk-depart)) var(--desk-queue) minmax(0,1fr);
+  }
+  .desktop-type:not(.overview) #map > .left {grid-column:2/-1;width:min(100%,var(--desk-wait))}
+  .desktop-type:not(.overview) #map:has(.wait-plan-band.long-plan) > .left {width:min(100%,var(--desk-wait-long))}
+  .desktop-type:not(.overview) #map > .middle {grid-column:1/3;grid-row:2;width:min(100%,var(--desk-depart));justify-self:end}
+  .desktop-type:not(.overview) #map > .queue-docked {grid-column:3;grid-row:2}
+  .desktop-type:not(.overview) #map > .right {grid-column:1/-1}
+}
+#queue-panel.queue-docked {
+  --head:#255e58;display:flex;flex-direction:column;min-width:0;width:100%;margin:0;padding:0;
+}
+#queue-panel.queue-docked :is(.queue-top,#queue-back) {display:none}
+#queue-docked-heading[hidden],#queue-inline[hidden] {display:none}
+#queue-panel.queue-docked h2 {white-space:nowrap}
+.queue-docked #queue-docked-size {font-size:12px}
+.queue-docked #queue-waiting {margin:6px 4px 0;gap:5px}
+.queue-docked .queue-row {gap:3px;padding:3px;white-space:nowrap}
+.queue-docked .queue-car {gap:3px}
+.queue-docked .queue-rank {flex-basis:33px;margin-inline-end:12px}
+.queue-docked .queue-car strong {font-size:20px}
+#queue-panel.queue-docked .queue-duplicate {padding-inline:1px;line-height:1;font-size:12px}
+.queue-docked .queue-row>button {padding-inline:3px;font-size:12px;white-space:nowrap;min-height:36px}
+.queue-docked #queue-inline {display:flex;align-items:center;gap:5px;margin:6px 5px;order:1}
+.queue-docked #queue-inline-digits {flex:1;min-width:0;border:1px solid #b7c2cc;border-radius:5px;padding:5px 6px;height:36px;font-size:16px}
+.queue-docked #queue-inline-add {flex:none;padding-inline:8px;min-height:36px;white-space:nowrap}
+.queue-docked .queue-feedback {order:2;margin:0 6px 6px;overflow-wrap:anywhere}
+.queue-docked .queue-empty {margin:6px}
+.desktop-type:not(.overview):has(#queue-undo:not([hidden])) footer {padding-bottom:65px}
+
 </style>
 </head>
 <body>
@@ -779,9 +1069,19 @@ body.overview{background:#323941}.overview footer>.help{color:#e2e8f0}
 </header>
 <main>
 <p id="data-empty" class="muted" role="status">司令塔がまだデータを送っていません</p>
-<nav class="tabs" aria-label="エリア切替" id="tabs"></nav>
+<div class="tab-strip"><nav class="tabs" aria-label="駐車エリア切替" id="tabs"></nav><button type="button" id="queue-tab" data-queue-view aria-controls="queue-panel" aria-selected="false"></button></div>
+<section id="queue-panel" aria-labelledby="queue-heading" hidden>
+  <div class="queue-top"><div><h2 id="queue-heading">出庫待ち順</h2><p id="queue-size"></p></div><button type="button" class="primary" id="queue-add">＋ 4桁で受付</button></div>
+  <h2 id="queue-docked-heading" hidden>出庫待ち順<small id="queue-docked-size"></small></h2>
+  <button type="button" id="queue-back">駐車エリアに戻る</button>
+  <div class="queue-feedback"><div id="queue-live" role="status" aria-live="polite"></div></div>
+  <p class="queue-empty" id="queue-empty" hidden>出庫待ちの車はありません。</p>
+  <ol id="queue-waiting" aria-label="出庫待ちの車"></ol>
+  <form id="queue-inline" hidden><input id="queue-inline-digits" aria-label="出庫待ちに追加する車番4桁" placeholder="車番4桁" type="text" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="off" required><button id="queue-inline-add" class="primary" type="submit">追加</button></form>
+  <div class="queue-undo-bar"><button type="button" id="queue-undo" hidden>元に戻す</button></div>
+</section>
 <div id="map-frame"><div class="map" id="map"></div></div>
-<footer><p class="help"><span class="area-help">空き枠を押す → 4桁入力。車両のある枠を押す → 詳細・変更・クリア。長押しでも詳細。</span><span class="overview-help">全体図は閲覧専用です。車両のある枠を押すと詳細を確認できます。入力はエリア別表示で行います。</span>配置指示はExcel側の読み取り表示です。出発予定は司令塔から受信したデータを表示します。</p><details class="history" open><summary>操作履歴（共有・直近20件）</summary><ol id="history"></ol></details><p class="device-session"><button id="logout" type="button">この端末からログアウト（店舗共通パスワードを忘れさせる）</button></p></footer>
+<footer><p class="help"><span class="area-help">空き枠を押す → 4桁入力。車両のある枠を押す → 詳細・変更・クリア。長押しでも詳細。</span><span class="overview-help">全体図は閲覧専用です。車両のある枠を押すと詳細を確認できます。入力はエリア別表示で行います。</span>配置指示はExcel側の読み取り表示です。出発予定は司令塔から受信したデータを表示します。</p><details class="history"><summary>操作履歴（共有・直近50件）</summary><ol id="history" tabindex="0" aria-label="共有操作履歴"></ol></details><p class="device-session"><button id="logout" type="button">この端末からログアウト（店舗共通パスワードを忘れさせる）</button></p></footer>
 </main>
 <dialog id="editor" aria-labelledby="edit-title"><div class="dialog-top"><h2 id="edit-title">4桁入力</h2><button class="close" data-close="editor" autofocus aria-label="入力を閉じる">×</button></div><p id="edit-place" class="muted"></p><label for="digits">車番の下4桁（先頭の0も入力）</label><input id="digits" class="number-input" inputmode="none" pattern="[0-9]{4}" maxlength="4" autocomplete="off" placeholder="0000"><div id="input-error" class="danger" role="alert"></div><div class="keys" id="keys"></div><div class="actions"><button id="submit" class="primary full">この4桁で確定</button></div></dialog>
 <dialog id="empty-hint" aria-labelledby="empty-hint-title"><div class="dialog-top"><h2 id="empty-hint-title">入力はエリア別で行います</h2><button class="close" data-close="empty-hint" aria-label="案内を閉じる">×</button></div><button id="open-slot-area" class="primary">このエリアを開く</button></dialog>
