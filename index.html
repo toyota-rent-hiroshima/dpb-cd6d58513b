@@ -442,8 +442,9 @@ $('logout').onclick=()=>{if(pendingWrites||ownStaffPending){$('save-status').tex
 const MEMO_MARK='メモ';
 const memoMark=()=>'<span class="memo-mark '+(MEMO_MARK==='メモ'?'badge':'emoji')+'">'+MEMO_MARK+'</span>';
 const memoLegend='<span class="memo-legend">'+memoMark()+'＝申し送りあり（詳細で全文）</span>';
-document.querySelector('.legend').insertAdjacentHTML('beforeend',memoLegend);
-document.querySelector('main').insertAdjacentHTML('beforeend','<div class="mobile-memo-legend">'+memoLegend+'</div>');
+const manualLegend='<span class="manual-legend"><b class="tag mark-yellow">手動</b>＝準備する予約を手動で切替中（詳細で確認・取り消し）</span>';
+document.querySelector('.legend').insertAdjacentHTML('beforeend',memoLegend+manualLegend);
+document.querySelector('main').insertAdjacentHTML('beforeend','<div class="mobile-memo-legend">'+memoLegend+' '+manualLegend+'</div>');
 function reservationMemos(records){return records.filter(r=>typeof r?.memo==='string'&&r.memo.trim());}
 // D58: reservation identity is a unique JST date/time within the full vehicle key.
 let manualSwitches=Object.create(null),switchLoaded=false,switchBusy=false,switchDayTimer=null,switchFeedback=null;
@@ -627,7 +628,7 @@ for(let i=0;i<32;i+=2){const n=wait[i].label.replace('左','');w+='<div class="w
 const dep=SLOTS.filter(s=>s.area==='depart');
 const departure=dep.map((s,i)=>{const left=i<7,row=left?i+1:i-6;return '<div class="dep-position" style="grid-column:'+(left?1:2)+';grid-row:'+row+(s.label==='①'?' / span 2':'')+'">'+spatialTile(s,left?'left':'right')+'</div>';}).join('');
 const mapHtml='<div class="column far-left">'+simple('vertical')+'</div><div class="column left">'+section('wait',w)+'</div><div class="column middle">'+section('depart','<div class="dep-grid">'+departure+'</div>')+'<div class="mini-two">'+simple('fuel')+simple('wash')+'</div></div><div class="column right"><div class="landmark">レンタカー共同店舗<br><small>位置の目印・データなし</small></div>'+simple('roof')+subArea()+simple('share')+'</div>';
-renderParkingMap(mapHtml);fitOverview();
+renderParkingMap(mapHtml);layoutControls();fitOverview();
  const historyHtml=state.history.filter(h=>typeof h?.at==='number'&&h.at>=serverNow()-HISTORY_TTL).map(h=>'<li>'+esc(historyTime.format(h.at)+' / '+h.label+' / '+(h.byName||'名称未設定'))+'</li>').join('')||'<li>操作はまだありません</li>';
  const historyList=$('history');if(historyList.renderedHtml!==historyHtml){historyList.renderedHtml=historyHtml;historyList.innerHTML=historyHtml;}
 }
@@ -747,6 +748,22 @@ const queueRows=day=>Object.entries(day?.rows||{}).filter(([,r])=>r).sort(([a],[
 const waitingRows=day=>queueRows(day).filter(([,r])=>r.status==='waiting');
 const canQueue=()=>!!(root&&ready&&connected&&queueStore&&queueClock&&queueDay===queueDayAt(queueNow())&&!queueBusy);
 const queueDocked=()=>desktopType.matches&&!overview;
+
+const lyKey='ly_closed_areas';
+function lyRead(){try{return JSON.parse(localStorage.getItem(lyKey)||'{}')||{}}catch(e){return {}}}
+function layoutControls(){
+ const map=$('map'),closed=lyRead();
+ for(const area of Object.keys(CONFIG.areas)){
+  const el=$('area-'+area);if(!el)continue;
+  const items=SLOTS.filter(s=>s.area===area), occupied=items.map(s=>shown(s.id)).filter(Boolean);
+  const kinds=occupied.map(p=>classify(p).kind);
+  const summary=document.createElement('span');summary.className='ly-summary';summary.textContent=' '+occupied.length+'/'+items.length+' 今'+kinds.filter(x=>x==='today').length+' 明'+kinds.filter(x=>x==='tomorrow').length;
+  const button=document.createElement('button');button.className='ly-toggle';button.type='button';button.textContent=closed[area]?'開く':'閉じる';button.setAttribute('aria-expanded',String(!closed[area]));
+  button.onclick=()=>{const v=lyRead();v[area]=!v[area];try{localStorage.setItem(lyKey,JSON.stringify(v))}catch(e){} render();};
+  el.classList.toggle('ly-closed',!!closed[area]);el.querySelector('h2').append(summary,button);
+ }
+}
+
 function renderParkingMap(html){
  const map=$('map'),panel=$('queue-panel');
  if(!queueDocked()){
@@ -1057,7 +1074,7 @@ body.overview{background:#323941}.overview footer>.help{color:#e2e8f0}
 .memo-mark{display:inline-block;flex:none;font:700 12px/1.15 'Yu Gothic UI','Meiryo',sans-serif;white-space:nowrap}
 .memo-mark.badge{color:#000;background:#FFD84D;border-radius:4px;padding:1px 2px}
 .memo-mark.emoji{font:18px/1 'Segoe UI Emoji',sans-serif}
-.memo-legend{font-size:12px}.mobile-memo-legend{display:none}@media (max-width:600px),(pointer:coarse) and (max-height:600px){body:not(.overview) header .memo-legend{display:none}body:not(.overview) .mobile-memo-legend{display:block;margin-top:8px}}
+.memo-legend{font-size:12px}.manual-legend{display:inline-block;max-width:100%;font-size:12px;white-space:normal!important}.manual-legend .tag,body:not(.overview) .legend .manual-legend .tag,body .mobile-memo-legend .manual-legend .tag{font-size:12px;background:#ffda46;color:#141414;white-space:nowrap}.mobile-memo-legend{display:none}@media (max-width:600px),(pointer:coarse) and (max-height:600px){body:not(.overview) header .memo-legend,body:not(.overview) header .manual-legend{display:none}body:not(.overview) .mobile-memo-legend{display:block;margin-top:8px}}
 .tile:has(.memo-mark) .identity{padding-right:0}
 .detail-grid .reservation-memo{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;font-size:14px}
 /* D57: 固定幅ではなく文字の必要分だけ確保。駐車タブは従来どおり横にスクロール。 */
@@ -1158,6 +1175,26 @@ body.overview{background:#323941}.overview footer>.help{color:#e2e8f0}
 .queue-docked .queue-empty {margin:6px}
 .desktop-type:not(.overview):has(#queue-undo:not([hidden])) footer {padding-bottom:65px}
 
+
+.ly-toggle,.ly-summary{display:none}
+@media (min-width:1180px) and (min-height:601px){
+.desktop-type:not(.overview) .ly-toggle{display:inline-block;font-size:12px;min-height:32px;padding:2px 5px;margin-left:auto}
+.desktop-type:not(.overview) .area h2{display:flex;align-items:center;gap:3px;flex-wrap:wrap}
+.desktop-type:not(.overview) .ly-closed h2 small{display:none}
+.desktop-type:not(.overview) .ly-closed .ly-summary{display:inline;font-size:12px}
+.desktop-type:not(.overview) .ly-closed .content{display:none}
+.desktop-type:not(.overview) #map:has(#area-vertical.ly-closed){--desk-vertical:84px}
+.desktop-type:not(.overview) #map:has(#area-wait.ly-closed){--wait-fit:84px}
+.desktop-type:not(.overview) #map:has(#area-depart.ly-closed):not(:has(#area-fuel:not(.ly-closed))):not(:has(#area-wash:not(.ly-closed))){--desk-depart:84px}
+.desktop-type:not(.overview) #map > .right:has(#area-roof.ly-closed):has(#area-sub.ly-closed):has(#area-share.ly-closed){--desk-right:120px}
+}
+@media (min-width:1180px) and (min-height:601px){.desktop-type:not(.overview) #map{grid-template-columns:var(--board-tracks) var(--desk-right)!important;width:max-content;max-width:none}.desktop-type:not(.overview) #map > .right{grid-column:5!important;width:var(--desk-right)!important;grid-template-columns:1fr!important}.desktop-type:not(.overview) #map > .right .landmark{grid-column:auto!important}}
+
+/* PC departure slots: reserve equipment corner and wrap badges when needed. */
+@media (min-width:1180px) and (min-height:601px){
+.desktop-type:not(.overview) #area-depart .tile .identity{flex-wrap:wrap;row-gap:2px}
+.desktop-type:not(.overview) #area-depart .tile:has(.equip) .identity{padding-right:16px}
+}
 </style>
 <style>
 .manual-switch-mark{font-size:12px;line-height:1;color:#fff36c}
@@ -1166,6 +1203,20 @@ body.overview{background:#323941}.overview footer>.help{color:#e2e8f0}
 #manual-switch-detail p{font-size:14px;margin:0 0 5px;line-height:1.45}
 #manual-switch-detail button{font-size:14px;white-space:normal}
 #manual-switch-detail p:last-child{margin-bottom:0}
+
+.ly-toggle,.ly-summary{display:none}
+@media (min-width:1180px) and (min-height:601px){
+.desktop-type:not(.overview) .ly-toggle{display:inline-block;font-size:12px;min-height:32px;padding:2px 5px;margin-left:auto}
+.desktop-type:not(.overview) .area h2{display:flex;align-items:center;gap:3px;flex-wrap:wrap}
+.desktop-type:not(.overview) .ly-closed h2 small{display:none}
+.desktop-type:not(.overview) .ly-closed .ly-summary{display:inline;font-size:12px}
+.desktop-type:not(.overview) .ly-closed .content{display:none}
+.desktop-type:not(.overview) #map:has(#area-vertical.ly-closed){--desk-vertical:84px}
+.desktop-type:not(.overview) #map:has(#area-wait.ly-closed){--wait-fit:84px}
+.desktop-type:not(.overview) #map:has(#area-depart.ly-closed):not(:has(#area-fuel:not(.ly-closed))):not(:has(#area-wash:not(.ly-closed))){--desk-depart:84px}
+.desktop-type:not(.overview) #map > .right:has(#area-roof.ly-closed):has(#area-sub.ly-closed):has(#area-share.ly-closed){--desk-right:120px}
+}
+@media (min-width:1180px) and (min-height:601px){.desktop-type:not(.overview) #map{grid-template-columns:var(--board-tracks) var(--desk-right)!important;width:max-content;max-width:none}.desktop-type:not(.overview) #map > .right{grid-column:5!important;width:var(--desk-right)!important;grid-template-columns:1fr!important}.desktop-type:not(.overview) #map > .right .landmark{grid-column:auto!important}}
 </style>
 <style>
   body #map .tile .tag.mark-yellow{background:#ffda46;color:#141414;white-space:nowrap}
@@ -1173,7 +1224,38 @@ body.overview{background:#323941}.overview footer>.help{color:#e2e8f0}
   body:not(.wide-areas) #map .sub-layout .tile:has(.mark-pair) .identity,body:not(.wide-areas) #map :is(.dep-grid,.wait-row) .tile:has(.mark-pair) .identity,body.wide-areas #map #area-vertical .tile:has(.mark-pair) .identity{display:grid;grid-template-columns:max-content;justify-content:center;justify-items:center;gap:1px}
   body:not(.wide-areas) #map .sub-layout .tile:has(.mark-pair){padding-top:19px}
   body:not(.wide-areas) #map .sub-layout .tile:has(.mark-pair) .equip{top:0;right:4px}
-  </style>
+  
+.ly-toggle,.ly-summary{display:none}
+@media (min-width:1180px) and (min-height:601px){
+.desktop-type:not(.overview) .ly-toggle{display:inline-block;font-size:12px;min-height:32px;padding:2px 5px;margin-left:auto}
+.desktop-type:not(.overview) .area h2{display:flex;align-items:center;gap:3px;flex-wrap:wrap}
+.desktop-type:not(.overview) .ly-closed h2 small{display:none}
+.desktop-type:not(.overview) .ly-closed .ly-summary{display:inline;font-size:12px}
+.desktop-type:not(.overview) .ly-closed .content{display:none}
+.desktop-type:not(.overview) #map:has(#area-vertical.ly-closed){--desk-vertical:84px}
+.desktop-type:not(.overview) #map:has(#area-wait.ly-closed){--wait-fit:84px}
+.desktop-type:not(.overview) #map:has(#area-depart.ly-closed):not(:has(#area-fuel:not(.ly-closed))):not(:has(#area-wash:not(.ly-closed))){--desk-depart:84px}
+.desktop-type:not(.overview) #map > .right:has(#area-roof.ly-closed):has(#area-sub.ly-closed):has(#area-share.ly-closed){--desk-right:120px}
+}
+@media (min-width:1180px) and (min-height:601px){.desktop-type:not(.overview) #map{grid-template-columns:var(--board-tracks) var(--desk-right)!important;width:max-content;max-width:none}.desktop-type:not(.overview) #map > .right{grid-column:5!important;width:var(--desk-right)!important;grid-template-columns:1fr!important}.desktop-type:not(.overview) #map > .right .landmark{grid-column:auto!important}}
+</style>
+<style>
+@media (min-width:1180px) and (min-height:601px){
+ .desktop-type:not(.overview) #map > .right > :is(#area-roof,.landmark){width:min(100%,380px);justify-self:start}
+ .desktop-type:not(.overview) #map:has(#area-roof.ly-closed):has(#area-sub.ly-closed):has(#area-share.ly-closed){--desk-right:120px}
+ .desktop-type:not(.overview) #map:has(#area-depart.ly-closed):has(#area-fuel.ly-closed):has(#area-wash.ly-closed) > .middle{min-width:0}
+ .desktop-type:not(.overview) #map:has(#area-depart.ly-closed):has(#area-fuel.ly-closed):has(#area-wash.ly-closed) .mini-two{grid-template-columns:minmax(0,1fr)}
+}
+</style>
+<style>
+@media (min-width:1180px) and (min-height:601px){
+ .desktop-type:not(.overview) #map{margin-left:0;margin-right:0}
+ .desktop-type:not(.overview) #map:has(#area-roof.ly-closed):has(#area-sub.ly-closed):has(#area-share.ly-closed) > .right > .landmark{width:100%;font-size:0;padding:17px 0}
+ .desktop-type:not(.overview) #map:has(#area-roof.ly-closed):has(#area-sub.ly-closed):has(#area-share.ly-closed) > .right > .landmark :is(br,small){display:none}
+ .desktop-type:not(.overview) #map:has(#area-roof.ly-closed):has(#area-sub.ly-closed):has(#area-share.ly-closed) > .right > .landmark::after{content:'共同店舗';font-size:14px}
+ .desktop-type:not(.overview) #map .dep-grid{grid-template-rows:repeat(8,minmax(72px,auto))}
+}
+</style>
 </head>
 <body>
 <div id="readonly-band" hidden>閲覧専用（全体図）　車番・便名の確認は「エリア別」で</div>
