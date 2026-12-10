@@ -1255,6 +1255,14 @@ body.overview{background:#323941}.overview footer>.help{color:#e2e8f0}
  .desktop-type:not(.overview) #map:has(#area-roof.ly-closed):has(#area-sub.ly-closed):has(#area-share.ly-closed) > .right > .landmark::after{content:'共同店舗';font-size:14px}
  .desktop-type:not(.overview) #map .dep-grid{grid-template-rows:repeat(8,minmax(72px,auto))}
 }
+
+/* スマホの専用帯と見出し整理 */
+@media(max-width:600px),(pointer:coarse) and (max-height:600px){
+ body:not(.overview) .heading .eyebrow,body:not(.overview) .heading h1{display:none}
+ body:not(.overview) .tab-strip{flex-direction:column;align-items:stretch;gap:0}
+ body:not(.overview) .tab-strip #queue-tab{order:-1;width:100%;margin:0;min-height:44px}
+ body:not(.overview) .tab-strip #tabs{flex:none;width:100%}
+}
 </style>
 </head>
 <body>
@@ -1266,7 +1274,7 @@ body.overview{background:#323941}.overview footer>.help{color:#e2e8f0}
 <nav class="view-switch" aria-label="表示切替"><button id="view-overview" aria-pressed="false">全体図</button><button id="view-areas" aria-pressed="true">エリア別</button><p class="overview-help">閲覧専用：ピンチで拡大・指で移動。入力はエリア別表示で行います</p><button id="admin-session-open" type="button">管理者</button></nav>
 <div class="tools"><button id="undo">直前操作を元に戻す</button><b id="device-label"></b><span id="save-status" role="status"></span></div>
 <p id="name-notice" role="status" hidden></p>
-<div class="notice" id="connection" role="status">切断中（再接続待ち・入力は後で送信）</div><details><summary>同期の実測</summary><p id="last-received" role="status">最終受信：まだありません</p><p class="help">他端末の配置更新のサーバー確定時刻から受信まで（推定）。初回一覧は除外。クリアは時刻情報が消えるため計測対象外。負値は時刻推定の誤差です。</p><ol id="measurements"><li>まだありません</li></ol></details><div class="legend"><span><b class="tag today">今</b> 今日出発</span><span><b class="tag tomorrow">明</b> 明日出発</span><span><i class="redsample"></i> 1時間以内</span><span>灰色＝予定未確認</span><span>◆＝装備あり</span><span class="danger">赤文字＝取り違え注意・要選択</span><span>≠＝配置指示と異なる</span></div>
+<div class="notice" id="connection" role="status">切断中（再接続待ち・入力は後で送信）</div><details hidden><summary>同期の実測</summary><p id="last-received" role="status">最終受信：まだありません</p><p class="help">他端末の配置更新のサーバー確定時刻から受信まで（推定）。初回一覧は除外。クリアは時刻情報が消えるため計測対象外。負値は時刻推定の誤差です。</p><ol id="measurements"><li>まだありません</li></ol></details><div class="legend"><span><b class="tag today">今</b> 今日出発</span><span><b class="tag tomorrow">明</b> 明日出発</span><span><i class="redsample"></i> 1時間以内</span><span>灰色＝予定未確認</span><span>◆＝装備あり</span><span class="danger">赤文字＝取り違え注意・要選択</span><span>≠＝配置指示と異なる</span></div>
 <details id="overview-extras" hidden><summary>その他の操作・説明</summary><div id="overview-extras-body"></div></details>
 </header>
 <main>
