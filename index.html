@@ -788,7 +788,7 @@ function tickQueue(){
  if(!queueClock)return;
  const now=queueNow(),day=queueDayAt(now);
  if(day!==queueDay){
-   if(queueDay!==null){if(queueInput)closeAll();queueInput=false;$('queue-inline-digits').value='';queueNote='日付が変わりました（日本時間）';queueWarn=false;}
+   if(queueDay!==null){if(queueInput)closeAll();queueInput=false;$('queue-inline-digits').value='';queueNote='';queueWarn=false;}
    queueDay=day;clearQueueUndo();
  }
  clearTimeout(queueTimer);queueTimer=setTimeout(tickQueue,Math.max(10,day+QUEUE_DAY-now));
@@ -1241,7 +1241,7 @@ body.overview{background:#323941}.overview footer>.help{color:#e2e8f0}
 </style>
 <style>
 @media (min-width:1180px) and (min-height:601px){
- .desktop-type:not(.overview) #map > .right > :is(#area-roof,.landmark){width:min(100%,380px);justify-self:start}
+ .desktop-type:not(.overview) #map > .right > :is(#area-roof,#area-share,.landmark){width:min(100%,380px);justify-self:start}
  .desktop-type:not(.overview) #map:has(#area-roof.ly-closed):has(#area-sub.ly-closed):has(#area-share.ly-closed){--desk-right:120px}
  .desktop-type:not(.overview) #map:has(#area-depart.ly-closed):has(#area-fuel.ly-closed):has(#area-wash.ly-closed) > .middle{min-width:0}
  .desktop-type:not(.overview) #map:has(#area-depart.ly-closed):has(#area-fuel.ly-closed):has(#area-wash.ly-closed) .mini-two{grid-template-columns:minmax(0,1fr)}
