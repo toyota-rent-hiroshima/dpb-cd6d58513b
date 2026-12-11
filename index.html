@@ -1330,5 +1330,42 @@ body.overview #map :is(#area-vertical,#area-wait,#area-depart,#area-fuel,#area-w
 <form id="stale-hours-form"><label>データの鮮度警告（1〜24時間）<input id="stale-hours" type="number" min="1" max="24" step="1" value="4" required></label> <button id="save-stale-hours" type="submit">警告時間を保存</button><span id="stale-hours-status" role="status"></span></form>
 <div class="admin-table" style="overflow:auto"><table style="width:100%;border-collapse:collapse;text-align:left"><thead><tr><th>スタッフ名</th><th>識別子（deviceId）</th><th>最終利用日時（日本時間）</th><th>状態</th><th>操作</th></tr></thead><tbody id="admin-list"></tbody></table></div></div>
 </div></section>
+<script>
+// Keep only modal dialogs aligned with the visible, pinch-zoomed viewport.
+(() => {
+  const viewport = window.visualViewport;
+  if (!viewport || !window.HTMLDialogElement) return;
+  const allowed = new Set(['detail','editor','picker','confirm','empty-hint']);
+  const original = HTMLDialogElement.prototype.showModal;
+  const sessions = new WeakMap();
+  HTMLDialogElement.prototype.showModal = function (...args) {
+    if (!allowed.has(this.id)) return original.apply(this, args);
+    sessions.get(this)?.();
+    const dialog = this, saved = dialog.getAttribute('style');
+    let active = true;
+    const restore = () => saved === null ? dialog.removeAttribute('style') : dialog.setAttribute('style', saved);
+    const update = () => {
+      restore();
+      const s = viewport.scale;
+      if (s <= 1.01) return;
+      Object.assign(dialog.style, {
+        position:'fixed', margin:'0', left:(viewport.offsetLeft+viewport.width/2)+'px',
+        top:(viewport.offsetTop+viewport.height/2)+'px', right:'auto', bottom:'auto',
+        width:`min(510px, ${document.documentElement.clientWidth-24}px)`,
+        maxHeight:(viewport.height*s*0.92)+'px', transform:'translate(-50%, -50%) scale('+1/s+')',
+        transformOrigin:'center center'
+      });
+    };
+    const cleanup = () => { if (!active) return; active = false; viewport.removeEventListener('resize', update); viewport.removeEventListener('scroll', update); restore(); sessions.delete(dialog); };
+    update();
+    let result;
+    try { result = original.apply(dialog, args); } catch (error) { restore(); throw error; }
+    sessions.set(dialog, cleanup);
+    viewport.addEventListener('resize',update); viewport.addEventListener('scroll',update);
+    dialog.addEventListener('close',cleanup,{once:true});
+    return result;
+  };
+})();
+</script>
 </body>
 </html>
