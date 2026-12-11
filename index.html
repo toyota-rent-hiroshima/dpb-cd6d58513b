@@ -100,7 +100,7 @@ function fitOverview(){
   const map=$('map'),frame=$('map-frame');
   if(!overview){map.style.transform='';frame.style.height='';return;}
   // layout幅を使う。visualViewport.widthではピンチ中に再縮小されてしまう。
-  const scale=Math.min(1,frame.clientWidth/1400);
+  const scale=Math.min(1,frame.clientWidth/map.offsetWidth);
   map.style.transform='scale('+scale+')';
   frame.style.height=Math.ceil(map.offsetHeight*scale)+'px';
 }
@@ -1191,6 +1191,10 @@ body.overview{background:#323941}.overview footer>.help{color:#e2e8f0}
 .desktop-type:not(.overview) #area-depart .tile .identity{flex-wrap:wrap;row-gap:2px}
 .desktop-type:not(.overview) #area-depart .tile:has(.equip) .identity{padding-right:16px}
 }
+.overview #map{width:1264px;grid-template-columns:150px 302px 344px 432px}
+.overview #area-fuel .content,.overview #area-wash .content{padding-inline:12px}
+.overview #map > .right > :is(.landmark,#area-roof,#area-share){width:344px;justify-self:start}
+body.overview #map :is(#area-vertical,#area-wait,#area-depart,#area-fuel,#area-wash) .tile:has(.mark-pair):has(.equip) .identity{display:flex;flex-wrap:wrap;padding-right:16px}
 </style>
 <style>
 .manual-switch-mark{font-size:12px;line-height:1;color:#fff36c}
