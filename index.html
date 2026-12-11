@@ -50,6 +50,8 @@ const SHARE_SLOTS=SLOTS.filter(s=>s.area==='share');
 const SHARE_IDS=new Set(SHARE_SLOTS.map(s=>s.id));
 let autoShare={};
 const shown=id=>SHARE_IDS.has(id)?autoShare[id]:state.placements[id];
+const visibleShare=()=>SHARE_SLOTS.slice(0,Math.max(4,Math.ceil(Math.max(0,...SHARE_SLOTS.filter(s=>autoShare[s.id]).map(s=>Number(s.label)))/2)*2));
+const visibleSlots=area=>area==='share'?visibleShare():SLOTS.filter(s=>s.area===area);
 
 // The reference is either 車両キー/配列内キー or a stable opaque ID carried by the record.
 // A bare record key (or vehicle key) is accepted only when digits disambiguate it to one record.
@@ -598,7 +600,7 @@ function tile(s){const p=shown(s.id),plan=state.plans[s.id]||'—',auto=s.area==
  const workDisabled=overview||!p?.assign||!ready;
  const band=s.area==='wait'?'<span class="wait-plan-band'+(state.plans[s.id]?((plan.length>=12||plan.replace(/[^\x00-\x7F]/g,'aa').length>=17)?' long-plan':''):' no-plan')+'">'+(state.plans[s.id]?'指示 '+esc(plan):'指示なし')+'</span>':'';
  return '<div class="slot"><span class="place-label" data-plan="'+esc(plan)+'">'+esc(locationName(s.id))+'</span>'+band+'<button class="'+cls+'" '+(auto&&!p?'disabled ':'')+'data-slot="'+s.id+'" aria-label="'+esc(locationName(s.id)+(p?' '+p.digits+(classify(p).memoRows.length?' 申し送りメモあり':'')+(classify(p).switchView.warning?' 手動切替中・元の予約が残っています':'')+' 詳細':auto?' 空き枠（自動表示）':overview?' 空き枠（閲覧専用）':' 4桁入力'))+'">'+inside+'</button>'+(auto?'<button class="work-state" '+(workDisabled?'disabled ':'')+'data-work="'+s.id+'" data-state="'+workValue(s.id)+'">'+CONFIG.work[workValue(s.id)]+(workDisabled?'':' ↻')+'</button>':'')+'</div>';}
-function section(area,body){const [name,bg,head]=CONFIG.areas[area];return '<section id="area-'+area+'" class="area '+area+(active===area?' active':'')+'" style="--ground:'+bg+';--head:'+head+'"><h2>'+name+'<small>'+SLOTS.filter(s=>s.area===area).length+'枠'+(area==='wait'?' / 指示32・閲覧のみ':'')+'</small></h2><div class="content">'+body+'</div></section>';}
+function section(area,body){const [name,bg,head]=CONFIG.areas[area];return '<section id="area-'+area+'" class="area '+area+(active===area?' active':'')+'" style="--ground:'+bg+';--head:'+head+'"><h2>'+name+'<small>'+visibleSlots(area).length+'枠'+(area==='wait'?' / 指示32・閲覧のみ':'')+'</small></h2><div class="content">'+body+'</div></section>';}
 function spatialTile(s,mode){
 let html=tile(s),after;
 if(mode.startsWith('sub')){
@@ -617,7 +619,7 @@ html=html.replace('</button>', '</button>'+after);
 return html;
 }
 function subArea(){const a=SLOTS.filter(s=>s.area==='sub');return section('sub','<div class="sub-layout">'+a.slice(0,8).map((s,i)=>'<div class="sub-position" style="grid-column:'+(i===0?2:i===1?3:(i-2)%3+1)+'">'+spatialTile(s,'sub-row')+'</div>').join('')+'<div class="sub-tail">'+a.slice(8).map(s=>spatialTile(s,'sub-tail')).join('')+'</div></div>');}
-function simple(area){return section(area,'<div class="simple-grid">'+SLOTS.filter(s=>s.area===area).map(tile).join('')+'</div>');}
+function simple(area){return section(area,'<div class="simple-grid">'+visibleSlots(area).map(tile).join('')+'</div>');}
 function render(){
  renderQueue();
  $('pending-send').hidden=pendingWrites===0;renderErase();
@@ -700,8 +702,9 @@ $('erase').onclick=()=>{if(!adminInSession||!adminPassword||eraseBlockReason())r
   const target=root,gen=generation,adminGen=adminGeneration;const started=performance.now();eraseSending=true;pendingWrites++;$('admin-error').textContent='';$('save-status').textContent='全消去を送信中…';render();
   update(target,{placements:null,work:null,plans:null,['adm/'+adminPassword+'/set']:serverTimestamp(),['history/'+key]:{at:serverTimestamp(),label:'全消去',byName:deviceName}}).then(()=>{if(gen===generation){state.undo=null;$('save-status').textContent='送信完了 '+((performance.now()-started)/1000).toFixed(1)+'秒';if(adminGen===adminGeneration)$('admin-error').textContent='全消去しました';}}).catch(e=>{if(gen===generation){const message='全消去できません：'+(isPermissionDenied(e)?'管理者権限を確認してください':'接続を確認してください');$('save-status').textContent=message;if(adminGen===adminGeneration)$('admin-error').textContent=message;}}).finally(()=>{eraseSending=false;pendingWrites--;render();});
 });};
-document.addEventListener('click',e=>{const close=e.target.closest('[data-close]');if(close)$(close.dataset.close).close();const tab=e.target.closest('[data-tab]');if(tab)selectArea(tab.dataset.tab);const work=e.target.closest('[data-work]');if(work&&!work.disabled&&!overview){const id=work.dataset.work,p=autoShare[id];if(p?.assign)commit(locationName(id)+' 作業状態を変更',()=>{state.work[id]={state:(workValue(id)+1)%3,assign:p.assign};});}const b=e.target.closest('[data-slot]');if(b&&!b.disabled&&!longPressed){const id=b.dataset.slot;if(shown(id))showDetail(id);else if(!SHARE_IDS.has(id)){if(overview)showEmptyHint(id);else openEditor(id);}}longPressed=false;});
+document.addEventListener('click',e=>{const close=e.target.closest('[data-close]');if(close)$(close.dataset.close).close();const tab=e.target.closest('[data-tab]');if(tab){selectArea(tab.dataset.tab);scrollAreaStart();}const work=e.target.closest('[data-work]');if(work&&!work.disabled&&!overview){const id=work.dataset.work,p=autoShare[id];if(p?.assign)commit(locationName(id)+' 作業状態を変更',()=>{state.work[id]={state:(workValue(id)+1)%3,assign:p.assign};});}const b=e.target.closest('[data-slot]');if(b&&!b.disabled&&!longPressed){const id=b.dataset.slot;if(shown(id))showDetail(id);else if(!SHARE_IDS.has(id)){if(overview)showEmptyHint(id);else openEditor(id);}}longPressed=false;});
 function selectArea(area){closeAll();queueInput=false;active=area;render();}
+function scrollAreaStart(){if(!compactHeader.matches||overview||scrollY===0)return;const strip=document.querySelector('.tab-strip');scrollTo(0,Math.max(0,$('map-frame').getBoundingClientRect().top+scrollY-strip.getBoundingClientRect().height));}
 let swipeStart=null,swiped=false;
 const swipeEnabled=()=>!overview&&compactHeader.matches&&$('access-gate').hidden&&$('admin-gate').hidden&&!document.querySelector('dialog[open]');
 document.addEventListener('touchstart',e=>{
@@ -724,7 +727,7 @@ document.addEventListener('touchend',e=>{
   const next=order[order.indexOf(active)+(dx<0?1:-1)];if(!next)return;
   clearTimeout(timer);longPressed=false;swiped=true;
   selectArea(next);
-  const top=$('map-frame').getBoundingClientRect().top+scrollY-tabs.offsetHeight;
+  const top=$('map-frame').getBoundingClientRect().top+scrollY-$('tabs').parentElement.getBoundingClientRect().height;
   tabs.querySelector('[aria-selected=true]').scrollIntoView({block:'nearest',inline:'nearest'});
   scrollTo(0,Math.max(0,top));
 },{passive:true});
@@ -749,18 +752,20 @@ const waitingRows=day=>queueRows(day).filter(([,r])=>r.status==='waiting');
 const canQueue=()=>!!(root&&ready&&connected&&queueStore&&queueClock&&queueDay===queueDayAt(queueNow())&&!queueBusy);
 const queueDocked=()=>desktopType.matches&&!overview;
 
-const lyKey='ly_closed_areas';
+const lyKey='ly_closed_areas',lyShareKey='ly_share_first';
+function lyShareFirst(){try{return localStorage.getItem(lyShareKey)==='1'}catch(e){return false}}
 function lyRead(){try{return JSON.parse(localStorage.getItem(lyKey)||'{}')||{}}catch(e){return {}}}
 function layoutControls(){
- const map=$('map'),closed=lyRead();
+ const map=$('map'),closed=lyRead();map.classList.toggle('ly-share-first',lyShareFirst());
  for(const area of Object.keys(CONFIG.areas)){
   const el=$('area-'+area);if(!el)continue;
-  const items=SLOTS.filter(s=>s.area===area), occupied=items.map(s=>shown(s.id)).filter(Boolean);
+  const items=visibleSlots(area), occupied=items.map(s=>shown(s.id)).filter(Boolean);
   const kinds=occupied.map(p=>classify(p).kind);
   const summary=document.createElement('span');summary.className='ly-summary';summary.textContent=' '+occupied.length+'/'+items.length+' 今'+kinds.filter(x=>x==='today').length+' 明'+kinds.filter(x=>x==='tomorrow').length;
   const button=document.createElement('button');button.className='ly-toggle';button.type='button';button.textContent=closed[area]?'開く':'閉じる';button.setAttribute('aria-expanded',String(!closed[area]));
   button.onclick=()=>{const v=lyRead();v[area]=!v[area];try{localStorage.setItem(lyKey,JSON.stringify(v))}catch(e){} render();};
   el.classList.toggle('ly-closed',!!closed[area]);el.querySelector('h2').append(summary,button);
+  if(area==='share'||area==='sub'){const swap=document.createElement('button');swap.className='ly-toggle ly-swap';swap.type='button';swap.textContent=(area==='share' ? lyShareFirst() : !lyShareFirst())?'下へ':'上へ';swap.onclick=()=>{try{localStorage.setItem(lyShareKey,lyShareFirst()?'0':'1')}catch(e){}render()};el.querySelector('h2').append(swap);}
  }
 }
 
@@ -1242,6 +1247,11 @@ body.overview{background:#323941}.overview footer>.help{color:#e2e8f0}
 <style>
 @media (min-width:1180px) and (min-height:601px){
  .desktop-type:not(.overview) #map > .right > :is(#area-roof,#area-share,.landmark){width:min(100%,380px);justify-self:start}
+ .desktop-type:not(.overview) #map.ly-share-first > .right > .landmark{order:0}
+ .desktop-type:not(.overview) #map.ly-share-first > .right > #area-roof{order:1}
+ .desktop-type:not(.overview) #map.ly-share-first > .right > #area-share{order:2}
+ .desktop-type:not(.overview) #map.ly-share-first > .right > #area-sub{order:3}
+ .desktop-type:not(.overview) #map .ly-swap{margin-left:5px}
  .desktop-type:not(.overview) #map:has(#area-roof.ly-closed):has(#area-sub.ly-closed):has(#area-share.ly-closed){--desk-right:120px}
  .desktop-type:not(.overview) #map:has(#area-depart.ly-closed):has(#area-fuel.ly-closed):has(#area-wash.ly-closed) > .middle{min-width:0}
  .desktop-type:not(.overview) #map:has(#area-depart.ly-closed):has(#area-fuel.ly-closed):has(#area-wash.ly-closed) .mini-two{grid-template-columns:minmax(0,1fr)}
@@ -1264,6 +1274,8 @@ body.overview{background:#323941}.overview footer>.help{color:#e2e8f0}
  body:not(.overview) .tab-strip #tabs{flex:none;width:100%}
 }
 </style>
+<style>.ly-swap{display:none!important}
+@media (min-width:1180px) and (min-height:601px){.desktop-type:not(.overview) #map .ly-swap{display:inline-block!important}}</style>
 </head>
 <body>
 <div id="readonly-band" hidden>閲覧専用（全体図）　車番・便名の確認は「エリア別」で</div>
