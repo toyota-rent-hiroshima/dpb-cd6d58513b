@@ -12,6 +12,17 @@
 const DB_URL='https://departure-board-test-default-rtdb.asia-southeast1.firebasedatabase.app';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getDatabase, ref, onValue, update, push, query, limitToLast, serverTimestamp, runTransaction } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
+// 枠の車名は対応表の先頭最長一致で決める。
+const CAR_NAME_RULES=[["アクア","アクア"],["アルファード","アルファード"],["アルファード8HEV","アルファードHEV"],["ヴォクシー","ヴォクシー"],["ヴォクシーHEV","ヴォクシーHEV"],["カムリ","カムリ"],["カローラ","カローラ"],["カローラHV","カローラHV"],["カローラクロス","カローラクロス"],["カローラクロスHEV","カローラクロスHEV"],["カローラツーリング","カローラツーリング"],["カローラツーリングHV","カローラツーリングHV"],["クラウンクロスオーバーHEV","クラウンクロスオーバーHEV"],["コースター","コースター"],["シエンタ","シエンタ"],["シエンタHEV","シエンタHEV"],["タウンエースT","タウンエースT"],["タウンエースV","タウンエースV"],["ダイナ","ダイナ平ボディ"],["ダイナアルミバン","ダイナアルミバン"],["ダイハツ・ケイジドウシャ","軽自動車"],["ダイハツ・タント","タント"],["ダイハツ・ミライース","ミライース"],["ダイハツ ミライース","ミライース"],["ダイハツ・ムーヴ","ムーヴ"],["ノア","ノア"],["ノアHEV","ノアHEV"],["ハイエースGC","ハイエースGC"],["ハイエースバン","ハイエースバン"],["ハイゼットトラック","ハイゼットトラック"],["パッソ","パッソ"],["ハリアー","ハリアー"],["ハリアーHV","ハリアーHV"],["ピクシスバン","ピクシスバン"],["プリウス","プリウス"],["プロボックス","プロボックス"],["プロボックスHV","プロボックスHV"],["ムーヴ","ムーヴ"],["ヤリス","ヤリス"],["ヤリスHV","ヤリスHV"],["ヤリスクロス","ヤリスクロス"],["ライズ","ライズ"],["ライズHEV","ライズHEV"],["ルーミー","ルーミー"],["bZ4X","bZ4X"],["C-HR HV","C-HR HV"],["GR86","GR86"],["GRヤリス","GRヤリス"],["RAV4","RAV4"],["RAV4HV","RAV4HV"],["RAV4HEV","RAV4HEV"]];
+function simpleCarName(value){const original=String(value||'');const n=original.normalize('NFKC').trim();let best='',result=original;for(const [prefix,label] of CAR_NAME_RULES){const key=prefix.normalize('NFKC');if(n.startsWith(key)&&key.length>best.length){best=key;result=label;}}const power=n.match(/PHEV|PHV|HEV|HV/);const resultPower=result.normalize('NFKC').match(/PHEV|PHV|HEV|HV/);return power&&power[0]!==resultPower?.[0]?original:result;}
+function carNameTag(p,x){
+ const mode=document.documentElement.dataset.carname;if(mode==='off'||x.switchView?.warning||!x.v?.name||!String(x.v.name).trim())return '';
+ if(mode==='dup'&&!collision(p))return '';
+ const name=simpleCarName(x.v.name);
+ const others=[...Object.values(state.placements),...Object.values(autoShare)];
+ const same=others.some(q=>q&&q.digits===p.digits&&q.reg&&q.reg!==p.reg&&sourceData?.vehicles?.[q.reg]?.name&&simpleCarName(sourceData.vehicles[q.reg].name)===name);
+ return '<span class="carname" title="'+esc(x.v.name)+'">'+esc(name+(same?' '+String(p.reg).split('_').slice(1).join(''):''))+'</span>';
+}
 // 表示と判定を分離。札の文字・意味色・閾値・エリア色はここで変更できます。
 const CONFIG={today:{label:'今',color:'#E8590C'},tomorrow:{label:'明',color:'#1D4ED8'},unknown:{label:'？',color:'#9CA3AF'},danger:'#D00000',soonMinutes:60,equipment:{C:'チャイルドシート',J:'ジュニアシート',B:'ベビーシート'},work:['未着手','作業中','準備OK'],areas:{wait:['待機レーン','#DDF4FF','#0284C7'],depart:['出発レーン','#FFF7CC','#CA8A04'],fuel:['給油','#E3F5E1','#16A34A'],wash:['洗車','#FCE7F3','#DB2777'],vertical:['縦置き','#DFF5EE','#0D9488'],roof:['屋根下','#F5EBDD','#92400E'],sub:['サブ（旧店舗）','#E8EAF6','#4F46E5'],share:['カーシェア','#F3F0D6','#7A6A12']}};
 const PREF='parking-sync-v1-';
@@ -184,7 +195,7 @@ function openAdmin(inSession){
   $('admin-device-actions').hidden=!inSession;$('admin-password').value='';$('admin-error').textContent='';$('name-days-status').textContent='';$('stale-hours-status').textContent='';$(inSession?'admin-password':'admin-store').focus();
 }
 $('admin-open').onclick=()=>openAdmin(false);
-$('admin-session-open').onclick=()=>openAdmin(true);
+$('admin-session-open').onclick=()=>$('settings-dialog').showModal();
 $('admin-close').onclick=()=>closeAdmin();
 window.addEventListener('pagehide',()=>{if(!$('admin-gate').hidden)closeAdmin();});
 function canManageStaff(){return !!adminPassword&&adminConnected&&(!adminInSession||connected)&&!adminStaffBusy;}
@@ -596,7 +607,7 @@ function workValue(id){
  const saved=state.work[id];
  return matchesWork(saved,autoShare[id]?.assign)?saved.state:0;
 }
-function tile(s){const p=shown(s.id),plan=state.plans[s.id]||'—',auto=s.area==='share';let inside=auto?'<span class="empty">自動表示</span>':overview?'':'<span class="empty">＋ 4桁入力</span>',cls='tile';if(p){const x=classify(p),endMark=x.switchView.warning?'</span>':'';cls+=' '+x.kind+(x.soon?' soon':'')+(collision(p)?' collision':'');inside='<span class="identity">'+(x.kind!=='unknown'?(x.switchView.warning?'<span class="mark-pair">':'')+'<b class="tag '+x.kind+'">'+CONFIG[x.kind].label+'</b>'+(x.switchView.warning?'<b class="tag mark-yellow" title="手動切替中・元の予約が残っています">手動</b>':'')+endMark:(x.switchView.warning?'<b class="tag mark-yellow" title="手動切替中・元の予約が残っています">手動</b>':''))+'<strong class="number">'+esc(p.digits)+'</strong>'+(x.memoRows.length?memoMark():'')+'</span>' +(x.r?.equip?'<span class="equip" title="装備あり">◆</span>':'')+'<span class="sub">'+(x.r?esc(reservationLabel(x.r))+(x.r.review?' <small class="review">要確認</small>':'')+' · '+esc(x.r.time):(dataLoaded?'予定未確認':'データ読込中'))+(x.r&&state.plans[s.id]&&x.r.slot!==state.plans[s.id]?' <b title="配置指示と異なる">≠</b>':'')+'</span>'+(x.r&&x.r.status!=='予約'?'<span class="sub muted">出発済み？（'+esc(x.r.status)+'）</span>':'')+(p.flag==='unresolved'?'<span class="warn">要選択</span>':'')+(p.flag==='outside'?'<span class="sub">候補なし（保有外の可能性）</span>':'')+(x.v?.outside?'<span class="sub">保有外の候補</span>':'')+(collision(p)?'<span class="warn collision-note" title="取り違え注意：同じ4桁">取り違え注意<span class="collision-suffix">：同じ4桁</span></span>':'');}
+function tile(s){const p=shown(s.id),plan=state.plans[s.id]||'—',auto=s.area==='share';let inside=auto?'<span class="empty">自動表示</span>':overview?'':'<span class="empty">＋ 4桁入力</span>',cls='tile';if(p){const x=classify(p),endMark=x.switchView.warning?'</span>':'';cls+=' '+x.kind+(x.soon?' soon':'')+(collision(p)?' collision':'');inside=carNameTag(p,x)+'<span class="identity">'+(x.kind!=='unknown'?(x.switchView.warning?'<span class="mark-pair">':'')+'<b class="tag '+x.kind+'">'+CONFIG[x.kind].label+'</b>'+(x.switchView.warning?'<b class="tag mark-yellow" title="手動切替中・元の予約が残っています">手動</b>':'')+endMark:(x.switchView.warning?'<b class="tag mark-yellow" title="手動切替中・元の予約が残っています">手動</b>':''))+'<strong class="number">'+esc(p.digits)+'</strong>'+(x.memoRows.length?memoMark():'')+'</span>' +(x.r?.equip?'<span class="equip" title="装備あり">◆</span>':'')+'<span class="sub">'+(x.r?esc(reservationLabel(x.r))+(x.r.review?' <small class="review">要確認</small>':'')+' · '+esc(x.r.time):(dataLoaded?'予定未確認':'データ読込中'))+(x.r&&state.plans[s.id]&&x.r.slot!==state.plans[s.id]?' <b title="配置指示と異なる">≠</b>':'')+'</span>'+(x.r&&x.r.status!=='予約'?'<span class="sub muted">出発済み？（'+esc(x.r.status)+'）</span>':'')+(p.flag==='unresolved'?'<span class="warn">要選択</span>':'')+(p.flag==='outside'?'<span class="sub">候補なし（保有外の可能性）</span>':'')+(x.v?.outside?'<span class="sub">保有外の候補</span>':'')+(collision(p)?'<span class="warn collision-note" title="取り違え注意：同じ4桁">取り違え注意<span class="collision-suffix">：同じ4桁</span></span>':'');}
  const workDisabled=overview||!p?.assign||!ready;
  const band=s.area==='wait'?'<span class="wait-plan-band'+(state.plans[s.id]?((plan.length>=12||plan.replace(/[^\x00-\x7F]/g,'aa').length>=17)?' long-plan':''):' no-plan')+'">'+(state.plans[s.id]?'指示 '+esc(plan):'指示なし')+'</span>':'';
  return '<div class="slot"><span class="place-label" data-plan="'+esc(plan)+'">'+esc(locationName(s.id))+'</span>'+band+'<button class="'+cls+'" '+(auto&&!p?'disabled ':'')+'data-slot="'+s.id+'" aria-label="'+esc(locationName(s.id)+(p?' '+p.digits+(classify(p).memoRows.length?' 申し送りメモあり':'')+(classify(p).switchView.warning?' 手動切替中・元の予約が残っています':'')+' 詳細':auto?' 空き枠（自動表示）':overview?' 空き枠（閲覧専用）':' 4桁入力'))+'">'+inside+'</button>'+(auto?'<button class="work-state" '+(workDisabled?'disabled ':'')+'data-work="'+s.id+'" data-state="'+workValue(s.id)+'">'+CONFIG.work[workValue(s.id)]+(workDisabled?'':' ↻')+'</button>':'')+'</div>';}
@@ -918,6 +929,13 @@ $('queue-waiting').onclick=e=>{
 };
 $('queue-tab').textContent=QUEUE_TAB;
 
+const validCarNameModes=['all','dup','off'];
+function setCarNameMode(m){if(!validCarNameModes.includes(m))m='all';document.documentElement.dataset.carname=m;document.querySelector('#settings-dialog input[value="'+m+'"]').checked=true;render();}
+$('settings-dialog').addEventListener('change',e=>{if(e.target.name!=='carname-mode')return;setCarNameMode(e.target.value);prefSet('carname-mode',e.target.value);});
+$('settings-close').onclick=()=>$('settings-dialog').close();
+$('settings-admin').onclick=()=>{$('settings-dialog').close();openAdmin(true);};
+$('settings-dialog').addEventListener('click',e=>{if(e.target!==$('settings-dialog'))return;const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close();});
+setCarNameMode(prefGet('carname-mode'));
 setNameDays(null);render();if(accessKey)connect();else gate();
 </script>
 <style>
@@ -1271,14 +1289,23 @@ body.overview #map :is(#area-vertical,#area-wait,#area-depart,#area-fuel,#area-w
 </style>
 <style>.ly-swap{display:none!important}
 @media (min-width:601px){.desktop-type:not(.overview) #map .ly-swap{display:inline-block!important}}</style>
-</head>
+<style>
+.carname{display:block;flex:none;min-width:0;max-width:100%;font-size:12px;line-height:1.25;font-weight:400;color:#33434f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.tile:has(.equip) .carname{padding-right:14px}#map .tile.soon .carname{padding-left:3px}
+@media(max-width:600px){html:not([data-carname=off]) body:not(.overview) .sub-layout .tile:has(.carname) .collision-suffix{display:none}body:not(.overview) .sub-layout .carname{font-size:10px;letter-spacing:-.8px;padding:0!important;width:100%;text-align:center}html:not([data-carname=off]) body:not(.overview) .sub-layout .tile:has(.carname){justify-content:flex-end;padding:15px 3px 3px}html:not([data-carname=off]) body:not(.overview) .sub-layout .tile:has(.carname) .equip{top:0;right:4px}}
+.tile.collision .carname{color:var(--danger)}
+@media(max-width:600px),(pointer:coarse) and (max-height:600px){
+ body:not(.wide-areas):not(.overview) #map :is(.dep-grid,.wait-row) .tile:has(.equip) .carname{padding-right:19px}
+}
+#settings-dialog{max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow:auto;box-sizing:border-box}#settings-dialog fieldset{border:0;padding:0;margin:12px 0}#settings-dialog legend{font-weight:bold;margin-bottom:4px}#settings-dialog .setting-option{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}#settings-dialog input[type=radio]{width:20px;height:20px;flex:none}#settings-dialog .actions button{min-height:44px}
+</style></head>
 <body>
 <div id="readonly-band" hidden>閲覧専用（全体図）　車番・便名の確認は「エリア別」で</div>
 <header>
 <div class="heading"><div class="eyebrow">広島空港店<span class="title-extra"> / PARKING OPERATIONS</span></div>
 <div class="topline"><h1>出発準備ダッシュボード<span class="title-extra">｜同期試作</span></h1><span class="stamp" id="data-stamp"></span></div></div><div id="data-warning" role="alert" hidden></div>
 <div class="notice" id="pending-send" role="status" hidden>送信完了前はこのページを閉じないでください。</div>
-<nav class="view-switch" aria-label="表示切替"><button id="view-overview" aria-pressed="false">全体図</button><button id="view-areas" aria-pressed="true">エリア別</button><p class="overview-help">閲覧専用：ピンチで拡大・指で移動。入力はエリア別表示で行います</p><button id="admin-session-open" type="button">管理者</button></nav>
+<nav class="view-switch" aria-label="表示切替"><button id="view-overview" aria-pressed="false">全体図</button><button id="view-areas" aria-pressed="true">エリア別</button><p class="overview-help">閲覧専用：ピンチで拡大・指で移動。入力はエリア別表示で行います</p><button id="admin-session-open" type="button">設定</button></nav>
 <div class="tools"><button id="undo">直前操作を元に戻す</button><b id="device-label"></b><span id="save-status" role="status"></span></div>
 <p id="name-notice" role="status" hidden></p>
 <div class="notice" id="connection" role="status">切断中（再接続待ち・入力は後で送信）</div><details hidden><summary>同期の実測</summary><p id="last-received" role="status">最終受信：まだありません</p><p class="help">他端末の配置更新のサーバー確定時刻から受信まで（推定）。初回一覧は除外。クリアは時刻情報が消えるため計測対象外。負値は時刻推定の誤差です。</p><ol id="measurements"><li>まだありません</li></ol></details><div class="legend"><span><b class="tag today">今</b> 今日出発</span><span><b class="tag tomorrow">明</b> 明日出発</span><span><i class="redsample"></i> 1時間以内</span><span>灰色＝予定未確認</span><span>◆＝装備あり</span><span class="danger">赤文字＝取り違え注意・要選択</span><span>≠＝配置指示と異なる</span></div>
@@ -1300,6 +1327,7 @@ body.overview #map :is(#area-vertical,#area-wait,#area-depart,#area-fuel,#area-w
 <div id="map-frame"><div class="map" id="map"></div></div>
 <footer><p class="help"><span class="area-help">空き枠を押す → 4桁入力。車両のある枠を押す → 詳細・変更・クリア。長押しでも詳細。</span><span class="overview-help">全体図は閲覧専用です。車両のある枠を押すと詳細を確認できます。入力はエリア別表示で行います。</span>配置指示はExcel側の読み取り表示です。出発予定は司令塔から受信したデータを表示します。</p><details class="history"><summary>操作履歴（共有・直近50件）</summary><ol id="history" tabindex="0" aria-label="共有操作履歴"></ol></details><p class="device-session"><button id="logout" type="button">この端末からログアウト（店舗共通パスワードを忘れさせる）</button></p></footer>
 </main>
+<dialog id="settings-dialog" aria-labelledby="settings-title"><div class="dialog-top"><h2 id="settings-title">設定</h2></div><fieldset><legend>枠の車名</legend><label class="setting-option"><input type="radio" name="carname-mode" value="all">全車に表示</label><label class="setting-option"><input type="radio" name="carname-mode" value="dup">同じ4桁のときだけ</label><label class="setting-option"><input type="radio" name="carname-mode" value="off">表示しない</label></fieldset><p class="help">この端末だけの設定です。次に開いたときも残ります。</p><div class="actions"><button type="button" id="settings-admin">管理者メニュー</button><button type="button" id="settings-close">閉じる</button></div></dialog>
 <dialog id="editor" aria-labelledby="edit-title"><div class="dialog-top"><h2 id="edit-title">4桁入力</h2><button class="close" data-close="editor" autofocus aria-label="入力を閉じる">×</button></div><p id="edit-place" class="muted"></p><label for="digits">車番の下4桁（先頭の0も入力）</label><input id="digits" class="number-input" inputmode="none" pattern="[0-9]{4}" maxlength="4" autocomplete="off" placeholder="0000"><div id="input-error" class="danger" role="alert"></div><div class="keys" id="keys"></div><div class="actions"><button id="submit" class="primary full">この4桁で確定</button></div></dialog>
 <dialog id="empty-hint" aria-labelledby="empty-hint-title"><div class="dialog-top"><h2 id="empty-hint-title">入力はエリア別で行います</h2><button class="close" data-close="empty-hint" aria-label="案内を閉じる">×</button></div><button id="open-slot-area" class="primary">このエリアを開く</button></dialog>
 <dialog id="picker" aria-labelledby="pick-title"><div class="dialog-top"><h2 id="pick-title">車両を選んでください</h2><button class="close" data-close="picker" aria-label="候補選択を閉じる">×</button></div><p>4桁が同じ車両が複数あります。フル車番を確認してください。</p><div id="candidates"></div><button id="unresolved" class="full">未選択のまま置く（要選択）</button></dialog>
@@ -1335,7 +1363,7 @@ body.overview #map :is(#area-vertical,#area-wait,#area-depart,#area-fuel,#area-w
 (() => {
   const viewport = window.visualViewport;
   if (!viewport || !window.HTMLDialogElement) return;
-  const allowed = new Set(['detail','editor','picker','confirm','empty-hint']);
+  const allowed = new Set(['detail','editor','picker','confirm','empty-hint','settings-dialog']);
   const original = HTMLDialogElement.prototype.showModal;
   const sessions = new WeakMap();
   HTMLDialogElement.prototype.showModal = function (...args) {
