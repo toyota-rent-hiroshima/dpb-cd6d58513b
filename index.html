@@ -569,7 +569,7 @@ function classify(p){
  const next=!p.auto&&switchLoaded&&!switchView.target?nextSwitch(records,automatic):null;
  const kind=r?.status==='予約'?(r.date===today?'today':r.date===tomorrow?'tomorrow':'unknown'):'unknown';
  const delta=r?Number(String(r.time).slice(0,2))*60+Number(String(r.time).slice(3))-Number(now.hour)*60-Number(now.minute):Infinity;
- const memoRows=!dataLoaded||!offsetReady?[]:reservationMemos(p.auto?[r]:records.filter(note=>note===r||(note.date>=today&&note.date<=tomorrow)));
+ const memoRows=!dataLoaded||!offsetReady?[]:reservationMemos([r]);
  return {kind,v,r,automatic,memoRows,next,switchSaved,switchView,soon:kind==='today'&&delta>=0&&delta<=CONFIG.soonMinutes};
 }
 function reservationLabel(r){const label=String(r.slot??'');return label+(r.est&&!label.endsWith('?')&&!label.endsWith('？')?'？':'');}
