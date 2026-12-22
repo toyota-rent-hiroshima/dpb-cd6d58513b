@@ -95,18 +95,26 @@ function prefSet(k,v){try{if(v)localStorage.setItem(PREF+k,v);else localStorage.
 // 表示の選択だけ保存。既定は従来のエリア別（PCでは従来の全エリア）。
 let overview=prefGet('view')==='overview';
 // 元の位置を記録し、エリア別へ戻したら従来の順序・開閉状態を復元する。
-const viewExtras=Array.from(document.querySelectorAll('header .heading > .eyebrow,header h1,header > .notice:not(#connection):not(#pending-send),.view-switch .overview-help,header > .tools,header > details:not(#overview-extras),header > .legend')).map(node=>{const marker=document.createComment('area-view-position');node.before(marker);return {node,marker};});
+const viewExtras=Array.from(document.querySelectorAll('header .heading > .eyebrow,header h1,header > .notice:not(#connection):not(#pending-send),#view-help,header > .tools,header > details:not(#overview-extras)')).map(node=>{const marker=document.createComment('area-view-position');node.before(marker);return {node,marker};});
 const compactHeader=matchMedia('(max-width:600px), (pointer:coarse) and (max-height:600px)');
-function placeUndo(){
-  const undo=$('undo'),parent=!overview?$('admin-session-open').parentElement:$('device-label').parentElement;
-  if(undo.parentElement!==parent){if(parent.classList.contains('view-switch'))parent.append(undo);else parent.prepend(undo);}
-}
-function applyViewport(){document.body.classList.toggle('wide-areas',!compactHeader.matches);placeUndo();}
+function applyViewport(){document.body.classList.toggle('wide-areas',!compactHeader.matches);}
 compactHeader.addEventListener('change',()=>{applyViewport();render();});
 const desktopType=matchMedia('(width > 600px) and (not (pointer:coarse))');
 const setDesktopType=()=>document.body.classList.toggle('desktop-type',desktopType.matches);
 desktopType.addEventListener('change',()=>{setDesktopType();render();});setDesktopType();
 applyViewport();
+function updateSticky(){
+  const nav=$('main-tabs').offsetHeight,strip=document.querySelector('.tab-strip'),band=$('readonly-band');
+  const extra=getComputedStyle(strip).position==='sticky'?strip.offsetHeight:0;
+  document.documentElement.style.setProperty('--nav-h',nav+'px');
+  document.documentElement.style.setProperty('--sticky-h',(nav+extra+band.offsetHeight)+'px');
+}
+const stickyObserver=new ResizeObserver(updateSticky);
+for(const node of [$('main-tabs'),document.querySelector('.tab-strip'),$('readonly-band')])stickyObserver.observe(node);
+const legendBox=$('legend-box');legendBox.open=prefGet('legend')!=='closed';
+const legendToggle=$('legend-toggle'),legendAria=()=>legendToggle.setAttribute('aria-expanded',String(legendBox.open));
+legendAria();legendToggle.onclick=()=>{legendBox.open=!legendBox.open;legendAria();};
+legendBox.addEventListener('toggle',()=>{prefSet('legend',legendBox.open?'open':'closed');legendAria();});
 function fitOverview(){
   const map=$('map'),frame=$('map-frame');
   if(!overview){map.style.transform='';frame.style.height='';return;}
@@ -118,7 +126,7 @@ function fitOverview(){
 function applyView(){
   for(const {node,marker} of viewExtras)if(overview)$('overview-extras-body').append(node);else marker.after(node);
   $('overview-extras').hidden=!overview;$('overview-extras').open=false;
-  document.body.classList.toggle('overview',overview);$('readonly-band').hidden=!overview;placeUndo();
+  document.body.classList.toggle('overview',overview);$('readonly-band').hidden=!overview;
   $('view-overview').setAttribute('aria-pressed',String(overview));
   $('view-areas').setAttribute('aria-pressed',String(!overview));
 }
@@ -143,7 +151,7 @@ let measurements=[], previousPlacements=null;
 const hashParams=new URLSearchParams(location.hash.slice(1));
 if(hashParams.has('key')){accessKey=hashParams.get('key')||'';prefSet('key',accessKey);history.replaceState(null,'',location.pathname+location.search);}
 function gate(message=''){
-  closeAll();$('access-gate').hidden=false;document.querySelector('header').inert=true;document.querySelector('main').inert=true;
+  closeAll();$('access-gate').hidden=false;$('main-tabs').inert=$('top-info').inert=true;document.querySelector('header').inert=true;document.querySelector('main').inert=true;
   $('access-submit').disabled=false;$('access-key').value=accessKey;$('access-name').value=deviceName;$('access-error').textContent=message;
 }
 function stopSession(){dlCloseDetail();clearTimeout(dlExpiryTimer);dlExpiryTimer=null;dlWatching=false;dlFlights=null;resetQueue();resetManualSwitch();if(!$('admin-gate').hidden)closeAdmin(false);generation++;for(const off of unsubscribers)off();unsubscribers=[];root=null;ready=false;connected=false;$('name-notice').hidden=true;previousPlacements=null;sourceData=null;autoShare={};dataLoaded=false;state.placements={};state.work={};state.plans={};state.history=[];state.undo=null;measurements=[];$('measurements').innerHTML='<li>まだありません</li>';$('last-received').textContent='最終受信：まだありません';render();connectionStatus();}
@@ -173,7 +181,7 @@ let ownStaffPending=false, checkOwnStaff=()=>{};
 const STAFF_REMOVED='管理者による削除または期限切れのため、スタッフ名を再登録してください';
 function removedStaff(){stopSession();deviceName='';prefSet('name','');prefSet('staffReg','');gate(STAFF_REMOVED);$('access-name').focus();}
 function useName(name,changed=false){
-  deviceName=name;prefSet('name',name);$('device-label').textContent='スタッフ：'+name;
+  deviceName=name;prefSet('name',name);$('device-label').textContent=$('device-label').title='スタッフ：'+name;$('device-label').setAttribute('aria-label','スタッフ：'+name);
   if(changed){$('name-notice').textContent='管理者によりスタッフ名が'+name+'に変更されました';$('name-notice').hidden=false;}
 }
 // 管理者資格情報はこのページのメモリー内だけ。閉じる・離脱時に破棄する。
@@ -184,13 +192,13 @@ function closeAdmin(restore=true){
   adminPassword='';adminKey='';adminStaff={};adminInSession=false;$('admin-password').value='';$('admin-store').value='';$('admin-list').replaceChildren();$('admin-panel').hidden=true;$('admin-gate').hidden=true;
   if($('confirm').open){confirmAction=null;$('confirm').close();}
   if(!wasOpen||!restore)return;
-  if(inSession){document.querySelector('header').inert=false;document.querySelector('main').inert=false;$('admin-session-open').focus();}else gate();
+  if(inSession){$('main-tabs').inert=$('top-info').inert=false;document.querySelector('header').inert=false;document.querySelector('main').inert=false;$('admin-session-open').focus();}else gate();
 }
 function openAdmin(inSession){
   if(inSession&&!root)return;
   if(!inSession)stopSession();
   closeAll();adminInSession=inSession;$('access-gate').hidden=true;$('admin-gate').hidden=false;$('admin-form').hidden=false;$('admin-panel').hidden=true;
-  document.querySelector('header').inert=true;document.querySelector('main').inert=true;
+  $('main-tabs').inert=$('top-info').inert=true;document.querySelector('header').inert=true;document.querySelector('main').inert=true;
   $('admin-store-row').hidden=inSession;$('admin-store').disabled=inSession;$('admin-store').value=inSession?'':accessKey;
   $('admin-device-actions').hidden=!inSession;$('admin-password').value='';$('admin-error').textContent='';$('name-days-status').textContent='';$('stale-hours-status').textContent='';$(inSession?'admin-password':'admin-store').focus();
 }
@@ -338,7 +346,7 @@ function connect(candidate,rotations=0){
         if(!confirmed&&!trusted&&name!==registration){retryWithNewId();return;}
         useName(name,Boolean((confirmed||trusted)&&deviceName&&deviceName!==name));prefSet('staffReg',deviceId);prefSet('staff-v1','');registration='';confirmed=true;
         checkOwnStaff();if(gen!==generation)return;cleanup();
-        $('access-gate').hidden=true;const adminOpen=!$('admin-gate').hidden;document.querySelector('header').inert=adminOpen;document.querySelector('main').inert=adminOpen;
+        $('access-gate').hidden=true;const adminOpen=!$('admin-gate').hidden;$('main-tabs').inert=$('top-info').inert=adminOpen;document.querySelector('header').inert=adminOpen;document.querySelector('main').inert=adminOpen;
       }catch(e){if(gen===generation){if(isPermissionDenied(e))permissionError(e);else {stopSession();gate('スタッフ登録を確認できませんでした');}}}
       finally{refreshing=false;if(gen===generation)updateReady();}
     };
@@ -720,13 +728,13 @@ $('erase').onclick=()=>{if(!adminInSession||!adminPassword||eraseBlockReason())r
 });};
 document.addEventListener('click',e=>{const close=e.target.closest('[data-close]');if(close)$(close.dataset.close).close();const tab=e.target.closest('[data-tab]');if(tab){selectArea(tab.dataset.tab);scrollAreaStart();}const work=e.target.closest('[data-work]');if(work&&!work.disabled&&!overview){const id=work.dataset.work,p=autoShare[id];if(p?.assign)commit(locationName(id)+' 作業状態を変更',()=>{state.work[id]={state:(workValue(id)+1)%3,assign:p.assign};});}const b=e.target.closest('[data-slot]');if(b&&!b.disabled&&!longPressed){const id=b.dataset.slot;if(shown(id))showDetail(id);else if(!SHARE_IDS.has(id)){if(overview)showEmptyHint(id);else openEditor(id);}}longPressed=false;});
 function selectArea(area){closeAll();queueInput=false;active=area;render();}
-function scrollAreaStart(){if(!compactHeader.matches||overview||scrollY===0)return;const strip=document.querySelector('.tab-strip');scrollTo(0,Math.max(0,$('map-frame').getBoundingClientRect().top+scrollY-strip.getBoundingClientRect().height));}
+function scrollAreaStart(){if(!compactHeader.matches||overview||scrollY===0)return;const strip=document.querySelector('.tab-strip');scrollTo(0,Math.max(0,$('map-frame').getBoundingClientRect().top+scrollY-strip.getBoundingClientRect().height-$('main-tabs').offsetHeight));}
 let swipeStart=null,swiped=false;
 const swipeEnabled=()=>!overview&&compactHeader.matches&&$('access-gate').hidden&&$('admin-gate').hidden&&!document.querySelector('dialog[open]');
 document.addEventListener('touchstart',e=>{
   if(e.touches.length!==1){swipeStart=null;clearTimeout(timer);return;}
   swipeStart=null;
-  if(!swipeEnabled()||e.target.closest('.tab-strip,input,textarea,select,[contenteditable]'))return;
+  if(!swipeEnabled()||e.target.closest('.tab-strip,#queue-bar,#main-tabs,input,textarea,select,[contenteditable]'))return;
   const {identifier,clientX:x,clientY:y}=e.touches[0];
   if(x<=24||x>=document.documentElement.clientWidth-24)return;
   swipeStart={identifier,x,y,time:performance.now(),area:active};
@@ -743,7 +751,7 @@ document.addEventListener('touchend',e=>{
   const next=order[order.indexOf(active)+(dx<0?1:-1)];if(!next)return;
   clearTimeout(timer);longPressed=false;swiped=true;
   selectArea(next);
-  const top=$('map-frame').getBoundingClientRect().top+scrollY-$('tabs').parentElement.getBoundingClientRect().height;
+  const top=$('map-frame').getBoundingClientRect().top+scrollY-$('tabs').parentElement.getBoundingClientRect().height-$('main-tabs').offsetHeight;
   tabs.querySelector('[aria-selected=true]').scrollIntoView({block:'nearest',inline:'nearest'});
   scrollTo(0,Math.max(0,top));
 },{passive:true});
@@ -962,15 +970,45 @@ function dlInDepartureLane(item){if(item.r.status==='貸渡')return false;return
 function dlDetailStatus(row){const st=dlFlightState(dlFlights,row,serverNow(),dlDayKey());return st.label+(st.valid&&st.status==='delayed'?dlDelay(row):'')+(st.valid&&st.changed?'（変更 '+st.changed+'）':'');}
 function dlValidate(v){if(!v||typeof v!=='object'||!v.meta||typeof v.meta!=='object'||Array.isArray(v.meta)||typeof v.meta.sentAt!=='number')return null;if(!v||!v.meta||typeof v.meta.serviceDate!=='string'||!/^\d{4}-\d\d-\d\d$/.test(v.meta.serviceDate))return null;for(const k of ['sentAt','generatedAt','liveAt','liveUntil','hijAt'])if(k in v.meta&&(typeof v.meta[k]!=='number'||!Number.isFinite(v.meta[k])||!Number.isFinite(new Date(v.meta[k]).getTime())))return null;const valid=x=>typeof x.s==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(x.s)&&typeof x.n==='string'&&x.n.trim()&&typeof x.pn==='string'&&x.pn.trim();const clean=x=>{const y={...x};for(const k of ['e','a'])if(typeof y[k]!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(y[k]))y[k]='';for(const k of ['x','al','ap','k','st','src','note'])if(typeof y[k]!=='string')y[k]='';return y;};return {...v,arr:dlItems(v.arr).filter(valid).map(clean),dep:dlItems(v.dep).filter(valid).map(clean)};}
 function dlWatch(){if(dlWatching||!db||!accessKey||!root)return;dlWatching=true;const gen=generation;unsubscribers.push(onValue(ref(db,'s/'+accessKey+'/flights'),s=>{if(gen===generation){try{dlFlights=dlValidate(s.val());}catch(_){dlFlights=null;}dlRender();}},()=>{if(gen===generation){dlFlights=null;dlRender();}}));}
-function dlSelect(mode){if(mode==='depart'||mode==='flights'){closeAll();queueInput=false;clearTimeout(timer);overview=false;if(active==='queue')active='wait';applyView();dlMode=mode;dlWatch();}else{dlMode='';setView(mode==='overview');}document.body.classList.toggle('dl-active',!!dlMode);$('dl-panel').hidden=!dlMode;for(const [id,m] of [['view-overview','overview'],['view-areas','areas'],['view-departlist','depart'],['view-flights','flights']])$(id).setAttribute('aria-pressed',String(m===(dlMode||mode)));dlRender();}
+function dlSelect(mode){if(mode==='depart'||mode==='return'||mode==='flights'){closeAll();queueInput=false;clearTimeout(timer);overview=false;if(active==='queue')active='wait';applyView();dlMode=mode;if(mode!=='return')dlWatch();}else{dlMode='';setView(mode==='overview');}document.body.classList.toggle('dl-active',!!dlMode);$('dl-panel').hidden=!dlMode;for(const [id,m] of [['view-overview','overview'],['view-areas','areas'],['view-departlist','depart'],['view-returnlist','return'],['view-flights','flights']])$(id).setAttribute('aria-pressed',String(m===(dlMode||mode)));dlRender();}
 let dlExpiryTimer=null,dlDetailKey=null;
 function dlCloseDetail(){dlDetailKey=null;if($('dl-detail').open)$('dl-detail').close();}
 function dlScheduleExpiry(now){clearTimeout(dlExpiryTimer);dlExpiryTimer=null;if(!dlMode||!dlFlights?.meta)return;const m=dlFlights.meta,ends=[dlFresh(dlFlights,now,dlDayKey()).base===null?NaN:dlFresh(dlFlights,now,dlDayKey()).base+600000,m.liveUntil,m.hijAt+1800000].filter(t=>Number.isFinite(t)&&t>now);if(!ends.length)return;dlExpiryTimer=setTimeout(dlRender,Math.min(2147483647,Math.max(0,Math.min(...ends)-now+50)));}
-function dlRender(){try{dlRenderInner();}catch(_){clearTimeout(dlExpiryTimer);dlExpiryTimer=null;for(const id of ['dl-rows','dl-flight-rows']){$(id).textContent='表示できませんでした';$(id)._items=[];}for(const id of ['dl-fresh','dl-flight-warning','dl-reference','dl-flight-reference'])$(id).textContent='';dlCloseDetail();console.error('一覧の表示に失敗しました');}}
-function dlRenderInner(){if(!dlMode||!$('dl-panel')){clearTimeout(dlExpiryTimer);dlExpiryTimer=null;return;}const now=serverNow(),today=dlDayKey(),date=dlDayKey(dlDay),current=jstParts().hour+':'+jstParts().minute,fresh=dlFresh(dlFlights,now,today);$('dl-depart').hidden=dlMode!=='depart';$('dl-flights').hidden=dlMode!=='flights';$('dl-today').textContent='当日 '+dlShortDate(today);$('dl-tomorrow').textContent='翌日 '+dlShortDate(dlDayKey(1));$('dl-today').setAttribute('aria-pressed',String(dlDay===0));$('dl-tomorrow').setAttribute('aria-pressed',String(dlDay===1));$('dl-reference').textContent=(dlDay||fresh.stopped)&&dlFlights?.meta?.serviceDate?'定刻は '+dlShortDate(dlFlights.meta.serviceDate)+' のダイヤ（参考）':'';let freshText=fresh.missing?'運航情報なし':fresh.stopped?'運航情報の更新が止まっています（最終 '+(fresh.base!==null&&fresh.base!==undefined?new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(fresh.base)):'不明')+'）':'';const stamp=t=>t?new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(t)):'不明';$('dl-fresh').textContent=(dlMode==='depart'&&freshText?freshText+'　':'')+'運航データ生成：'+stamp(dlFlights?.meta?.liveAt)+'（公共交通オープンデータ）　広島空港発表：'+stamp(dlFlights?.meta?.hijAt);$('dl-flight-warning').textContent=freshText;const refText=fresh.stopped&&dlFlights?.meta?.serviceDate?'定刻は '+dlShortDate(dlFlights.meta.serviceDate)+' のダイヤ（参考）':'';$('dl-flight-reference').textContent=refText;const marker='<div class="dl-now"><span>いま '+esc(current)+'</span></div>';
+const dlMin=v=>/^\d\d:\d\d$/.test(v||'')?Number(v.slice(0,2))*60+Number(v.slice(3)):null;
+// 時刻差（分）。日付またぎは -720〜+720 に直す。
+const dlGap=(from,to)=>{let d=dlMin(to)-dlMin(from);if(d< -720)d+=1440;if(d>720)d-=1440;return d;};
+function dlFlightSummary(data,dir,fresh,now,today,current){
+  if(fresh.stopped)return '';
+  const all=dlItems(data?.[dir]).map(f=>({f,st:dlFlightState(data,f,now,today)}));
+  if(!all.some(x=>x.st.valid))return '';
+  const nowMin=dlMin(current),done=({f,st})=>st.valid&&st.completed||(!st.valid||st.status==='timetable')&&dlMin(f.s)+20<nowMin;
+  const left=all.filter(x=>!done(x)&&!(x.st.valid&&x.st.status==='cancelled'));
+  const late=all.filter(x=>x.st.valid&&x.st.status==='delayed'&&!done(x)).length,off=all.filter(x=>x.st.valid&&x.st.status==='cancelled').length,unsure=left.filter(x=>!x.st.valid).length;
+  return '全便：これから'+(dir==='arr'?'到着':'出発')+' <b>'+left.length+'</b>便　遅延 <b>'+late+'</b>便'+(off?'　欠航 <b>'+off+'</b>便':'')+(unsure?'（うち確認中 '+unsure+'便）':'');
+}
+function dlFlightRow(f,st,dir){
+  const ok=st.valid,cl=ok&&st.completed?' dl-completed':ok&&st.status==='cancelled'?' dl-cancel':ok&&st.status==='delayed'?' dl-delay':'';
+  // 送信役は note→reason→搭乗ゲートの順で1つを note に入れる。出発便の英数字1〜3文字はゲート。
+  const gate=ok&&dir==='dep'&&/^[A-Z0-9]{1,3}$/.test(f.note||'')?f.note:'';
+  let chg='';
+  if(ok&&f.a)chg='<i class="dl-pre">実 </i><b class="dl-new done">'+esc(f.a)+'</b>';
+  else if(ok&&f.e&&f.e!==f.s)chg='<i class="dl-pre">変 </i><b class="dl-new '+(dlGap(f.s,f.e)>0?'late':'early')+'">'+esc(f.e)+'</b>';
+  let status='<span class="dl-stbox">'+esc(st.label)+'</span>';
+  if(ok){
+    // 予定→実績の順。日付またぎは dlGap で補正
+    const t=f.e||f.a,diff=t?dlGap(f.s,t):0,mins=st.status==='delayed'&&diff>0?'+'+diff+'分':st.status==='early'&&diff<0?diff+'分':'';
+    const kind=['ontime','delayed','early','arrived','departed','leftgate','cancelled','diverted','timetable'].includes(st.status)?st.status:'unknown';
+    status='<span class="dl-flight-badge st-'+kind+(kind==='cancelled'?' cancel':kind==='delayed'?' delay':'')+'">'+esc(st.label)+(mins?' <span class="dl-min">'+esc(mins)+'</span>':'')+'</span>';
+  }
+  return '<div class="dl-frow'+cl+'"><span class="c-lg">'+dlLogo(f)+'</span><span class="c-id"><span class="dl-fncell"><b class="dl-fn">'+esc(f.n)+'</b>'+(f.x?'<span class="dl-cs">'+esc(f.x)+'</span>':'')+(gate?'<span class="dl-gate">ゲート'+esc(gate)+'</span>':'')+'</span><br><span class="dl-ap">'+esc(f.pn)+(f.k==='intl'?'<em class="dl-kind">国際</em>':'')+'</span></span><span class="c-s'+(ok&&st.status==='cancelled'?' dl-strike':'')+'">'+esc(f.s)+'</span><span class="c-chg">'+chg+'</span><span class="c-st"><span class="dl-stw">'+status+'</span>'+(ok&&f.note&&!gate?'<span class="dl-note">'+esc(f.note)+'</span>':'')+'</span></div>';
+}
+function dlRender(){try{dlRenderInner();}catch(_){clearTimeout(dlExpiryTimer);dlExpiryTimer=null;for(const id of ['dl-rows','dl-flight-rows']){$(id).textContent='表示できませんでした';$(id)._items=[];}for(const id of ['dl-fresh','dl-flight-warning','dl-reference','dl-flight-reference','dl-flight-summary'])$(id).textContent='';dlCloseDetail();console.error('一覧の表示に失敗しました');}}
+function dlRenderInner(){for(const d of ['arr','dep'])document.body.classList.toggle('dl-flight-'+d,dlMode==='flights'&&dlDirection===d);if(!dlMode||!$('dl-panel')){clearTimeout(dlExpiryTimer);dlExpiryTimer=null;return;}const back=dlMode==='return';$('dl-return').hidden=!back;$('dl-fresh').hidden=back;document.querySelector('.dl-footer').hidden=back;
+if(back){clearTimeout(dlExpiryTimer);dlExpiryTimer=null;$('dl-depart').hidden=$('dl-flights').hidden=true;dlCloseDetail();return;}
+const now=serverNow(),today=dlDayKey(),date=dlDayKey(dlDay),current=jstParts().hour+':'+jstParts().minute,fresh=dlFresh(dlFlights,now,today);$('dl-depart').hidden=dlMode!=='depart';$('dl-flights').hidden=dlMode!=='flights';$('dl-today').textContent='当日 '+dlShortDate(today);$('dl-tomorrow').textContent='翌日 '+dlShortDate(dlDayKey(1));$('dl-today').setAttribute('aria-pressed',String(dlDay===0));$('dl-tomorrow').setAttribute('aria-pressed',String(dlDay===1));$('dl-reference').textContent=(dlDay||fresh.stopped)&&dlFlights?.meta?.serviceDate?'定刻は '+dlShortDate(dlFlights.meta.serviceDate)+' のダイヤ（参考）':'';let freshText=fresh.missing?'運航情報なし':fresh.stopped?'運航情報の更新が止まっています（最終 '+(fresh.base!==null&&fresh.base!==undefined?new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(fresh.base)):'不明')+'）':'';const stamp=t=>t?new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(t)):'不明';$('dl-fresh').textContent=(dlMode==='depart'&&freshText?freshText+'　':'')+'運航データ生成：'+stamp(dlFlights?.meta?.liveAt)+'（公共交通オープンデータ）　広島空港発表：'+stamp(dlFlights?.meta?.hijAt);$('dl-flight-warning').textContent=freshText;const refText=fresh.stopped&&dlFlights?.meta?.serviceDate?'定刻は '+dlShortDate(dlFlights.meta.serviceDate)+' のダイヤ（参考）':'';$('dl-flight-reference').textContent=refText;const marker='<div class="dl-now"><span>いま '+esc(current)+'</span></div>';
  if(dlMode==='depart'&&(!dataLoaded||!sourceData)){$('dl-rows').innerHTML='<p>予約情報を確認中</p>';$('dl-rows')._items=[];}else if(dlMode==='depart'){dlRows=dlBuildRows(sourceData,dlFlights,date,!dlDay);const regs=new Map();for(const reg of new Set([...Object.keys(sourceData?.vehicles||{}),...Object.keys(sourceData?.reservations||{})])){const d=String(sourceData?.vehicles?.[reg]?.d4||reg.split('_')[0]);if(!regs.has(d))regs.set(d,new Set());regs.get(d).add(reg);}let nowShown=false,flat=[];let html=dlRows.map(row=>{let prefix='';if(!dlDay&&!nowShown&&(row.kind==='carshare'||row.time>=current)){prefix=marker;nowShown=true;}const st=row.flight&&!dlDay?dlFlightState(dlFlights,row.flight,now,today):null;const status=row.flight?(dlDay?'運航情報：未発表':dlStatusHtml(st,row.flight)):row.kind==='timeslot'||row.kind==='carshare'?'':'運航情報なし';const color=st?.valid&&st.status==='cancelled'?' dl-cancel':st?.valid&&st.status==='delayed'?' dl-delay':'';const cls=!row.items.length?' dl-empty':row.items.every(x=>x.r.status==='貸渡')?' dl-completed':color;if(!row.items.length)return prefix+'<article class="dl-row dl-empty dl-empty-compact'+color+'"><span class="dl-time'+(st?.valid&&st.status==='cancelled'?' dl-strike':'')+'">'+esc(row.timeLabel)+'</span><b>'+esc(row.slot)+'</b><span class="dl-compact-logo">'+dlLogo(row.flight)+'</span><span class="dl-status">'+status+'</span><span>割当車なし</span></article>';const cars=row.items.map(item=>{const index=flat.push({item,row})-1,done=item.r.status==='貸渡',digits=String(item.vehicle.d4||item.reg.split('_')[0]),duplicate=(regs.get(digits)?.size||0)>1,name=String(item.vehicle.name||'');return '<button class="dl-car '+(done?'done':dlInDepartureLane(item)?'depart':'')+'" data-dl-item="'+index+'">'+(name.trim()?'<span class="dl-name" title="'+esc(name)+'">'+esc(simpleCarName(name))+'</span>':'')+'<span class="dl-head"><span class="dl-digits">'+esc(digits)+'</span>'+(item.r.equip?'<b class="dl-equip">◆</b>':'')+'</span><span class="dl-marks">'+(done?'<span class="dl-status-mark">出発済み</span>':'')+(item.r.status&&item.r.status!=='予約'&&item.r.status!=='貸渡'?'<span class="dl-status-mark">'+esc(item.r.status)+'</span>':'')+(item.r.review?'<b class="dl-badge">要確認</b> ':'')+(duplicate?'<b class="dl-duplicate">同じ4桁</b> ':'')+(item.r.memo?'<b class="dl-badge">申し送り</b>':'')+'</span></button>';}).join('');return prefix+'<article class="dl-row'+cls+'"><div><div class="dl-time'+(st?.valid&&st.status==='cancelled'?' dl-strike':'')+'">'+esc(row.timeLabel)+'</div><b>'+esc(row.slot)+'</b><div>'+dlLogo(row.flight)+'</div></div><div><div class="dl-status">'+status+'</div><div class="dl-cars">'+(cars||'<span>割当車なし</span>')+'</div></div></article>';}).join('');if(!dlDay&&!nowShown&&dlRows.length)html+=marker;$('dl-rows').innerHTML=html||'<p>割当車のある予約はありません</p>';$('dl-rows')._items=flat;
- }else{document.querySelectorAll('[data-dl-dir]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.dlDir===dlDirection)));document.querySelectorAll('[data-dl-kind]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.dlKind===dlKind)));$('dl-hide-label').textContent=(dlDirection==='arr'?'到着':'出発')+'済みを隠す';let rows=dlItems(dlFlights?.[dlDirection]).map(f=>({f,st:dlFlightState(dlFlights,f,now,today)})).filter(({f})=>dlKind==='all'||f.k===dlKind).filter(({st})=>fresh.stopped||!$('dl-hide').checked||!st.valid||!st.completed).filter(({st})=>fresh.stopped||!$('dl-changed').checked||(st.valid&&st.altered));let marked=false;let html=rows.map(({f,st})=>{let prefix='';if(!marked&&f.s>=current){marked=true;prefix=marker;}const cl=st.valid&&st.completed?' dl-completed':st.valid&&st.status==='cancelled'?' dl-cancel':st.valid&&st.status==='delayed'?' dl-delay':'';return prefix+'<div class="dl-frow'+cl+'"><span>'+dlLogo(f)+'</span><span>'+esc(f.n)+'<br>'+esc(f.pn)+'</span><span class="'+(st.valid&&st.status==='cancelled'?'dl-strike':'')+'">'+esc(f.s)+'</span><span>'+esc(st.valid?(f.a?'実 '+f.a:f.e&&f.e!==f.s?'変 '+f.e:''):'')+'</span><span>'+(st.valid?dlStatusHtml({...st,changed:''},f):esc(st.label))+(st.valid&&f.note?'<span class="dl-note">'+esc(f.note)+'</span>':'')+'</span></div>';}).join('');if(rows.length&&!marked)html+=marker;$('dl-flight-rows').innerHTML=html||'<p>該当する便はありません</p>';}dlRefreshDetail();dlScheduleExpiry(now);}
-$('view-overview').onclick=()=>dlSelect('overview');$('view-areas').onclick=()=>dlSelect('areas');$('view-departlist').onclick=()=>dlSelect('depart');$('view-flights').onclick=()=>dlSelect('flights');$('dl-today').onclick=()=>{dlDay=0;dlRender();};$('dl-tomorrow').onclick=()=>{dlDay=1;dlRender();};document.querySelectorAll('[data-dl-dir]').forEach(b=>b.onclick=()=>{dlDirection=b.dataset.dlDir;dlRender();});document.querySelectorAll('[data-dl-kind]').forEach(b=>b.onclick=()=>{dlKind=b.dataset.dlKind;dlRender();});$('dl-hide').onchange=$('dl-changed').onchange=dlRender;$('dl-detail-close').onclick=dlCloseDetail;$('dl-detail').addEventListener('close',()=>{if(!$('dl-detail').open)dlDetailKey=null});
+ }else{document.querySelectorAll('[data-dl-dir]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.dlDir===dlDirection)));document.querySelectorAll('[data-dl-kind]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.dlKind===dlKind)));$('dl-hide-label').textContent=(dlDirection==='arr'?'到着':'出発')+'済みを隠す';let rows=dlItems(dlFlights?.[dlDirection]).map(f=>({f,st:dlFlightState(dlFlights,f,now,today)})).filter(({f})=>dlKind==='all'||f.k===dlKind).filter(({st})=>fresh.stopped||!$('dl-hide').checked||!st.valid||!st.completed).filter(({st})=>fresh.stopped||!$('dl-changed').checked||(st.valid&&st.altered));$('dl-ap-head').textContent=dlDirection==='arr'?'出発地':'行き先';$('dl-flight-summary').innerHTML=dlFlightSummary(dlFlights,dlDirection,fresh,now,today,current);let marked=false;let html=rows.map(({f,st})=>{let prefix='';if(!marked&&dlMin(f.s)+(st.valid?dlGap(f.s,f.e||f.a||f.s):0)>=dlMin(current)&&!(st.valid&&st.completed)){marked=true;prefix=marker;}return prefix+dlFlightRow(f,st,dlDirection);}).join('');if(rows.length&&!marked)html+=marker;$('dl-flight-rows').innerHTML=html||'<p>該当する便はありません</p>';}dlRefreshDetail();dlScheduleExpiry(now);}
+for(const [id,mode] of [['view-overview','overview'],['view-areas','areas'],['view-departlist','depart'],['view-returnlist','return'],['view-flights','flights']])$(id).onclick=()=>{dlSelect(mode);scrollTo(0,0);};$('dl-today').onclick=()=>{dlDay=0;dlRender();};$('dl-tomorrow').onclick=()=>{dlDay=1;dlRender();};document.querySelectorAll('[data-dl-dir]').forEach(b=>b.onclick=()=>{dlDirection=b.dataset.dlDir;dlRender();});document.querySelectorAll('[data-dl-kind]').forEach(b=>b.onclick=()=>{dlKind=b.dataset.dlKind;dlRender();});$('dl-hide').onchange=$('dl-changed').onchange=dlRender;$('dl-detail-close').onclick=dlCloseDetail;$('dl-detail').addEventListener('close',()=>{if(!$('dl-detail').open)dlDetailKey=null});
 function dlUpdateCue(){const sc=$('dl-detail-scroll'),cue=$('dl-detail-cue');if(!$('dl-detail').open)return;const more=sc.scrollTop+sc.clientHeight<sc.scrollHeight-2;cue.hidden=!more;if(more){const bottom=sc.getBoundingClientRect().bottom;cue.textContent=[...sc.querySelectorAll('.reservation-memo')].some(e=>e.getBoundingClientRect().bottom>bottom)?'▼ 下に申し送りあり':'▼ 下に続きます';}}
 $('dl-detail-scroll').addEventListener('scroll',dlUpdateCue,{passive:true});window.addEventListener('resize',dlUpdateCue);
 function dlRefreshDetail(){
@@ -1423,37 +1461,177 @@ html[data-dlname=hide] .dl-car{padding:1px}html[data-dlname=hide] .dl-head{gap:0
 @media(max-width:340px){.view-switch>button{padding:2px 1px!important}.view-switch #undo{width:57px;max-width:57px;padding:1px 0!important}}
 
 </style>
+<style>
+/* a5: 上部の主タブ（全画面で固定） */
+#top-info{display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:6px;padding:3px 8px;background:#fff;color:#182733;font-size:12px;line-height:16px;white-space:nowrap}
+#top-info #data-stamp{flex:none;font-size:12px}
+body #top-info #device-label{flex:1 1 0;min-width:0;margin:0;text-align:right;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#main-tabs.view-switch{position:sticky;top:0;z-index:6;display:flex;flex-wrap:nowrap!important;gap:2px!important;margin:0;padding:2px 3px;background:#173a52}
+#main-tabs.view-switch>button{flex:0 1 120px!important;min-width:0!important;min-height:44px;margin:0;padding:4px 3px!important;border:0;border-radius:5px;background:transparent;color:#fff;font-size:14px!important;font-weight:400;line-height:1.2;white-space:nowrap}
+#main-tabs.view-switch>button[aria-pressed=true]{background:#fff;color:#173a52;font-weight:700}
+#main-tabs.view-switch>button:focus-visible{outline:3px solid #ffd54a;outline-offset:-3px}
+@media(max-width:600px){#main-tabs.view-switch>button{flex:1 1 auto!important;padding:4px 1px!important;font-size:13px!important}}
+@media(max-width:600px){#view-help{display:none!important}}
+#readonly-band{top:var(--nav-h,48px)}
+#legend-box>summary{cursor:pointer;line-height:24px;font-size:12px;color:#40525f}
+#legend-box>.legend{margin-top:0}
+.wide-areas:not(.overview):not(.dl-active) main{padding-top:4px}
+.wide-areas #queue-bar #undo{min-height:34px}
+.queue-view #legend-box{display:none}
+#queue-bar{display:flex;align-items:center;gap:8px;margin:0 0 4px}
+#queue-bar #queue-tab{flex:1 1 auto;margin:0;min-height:44px}
+#queue-bar #undo{flex:none;margin-left:auto;min-height:44px;padding:4px 10px;font-size:12px;white-space:nowrap}
+.overview #queue-bar{display:none}
+.tab-strip{display:block}
+.queue-view .tab-strip,.tab-strip{top:var(--nav-h,48px)}
+.tab-strip{z-index:3}
+[data-slot],main :is(button:not([data-tab]),input,select){scroll-margin-top:var(--sticky-h,0px)}
+#dl-depart>h2,#dl-flights>h2,#dl-return>h2{font-size:16px;margin:0 0 6px}
+@media(max-width:600px),(pointer:coarse) and (max-height:600px){
+ body:not(.overview) header{padding:2px 12px}
+ body.dl-active header{padding-block:0;border-bottom:0}
+ body:not(.overview) main{padding-top:4px}
+ body:not(.overview) .tab-strip #tabs{margin:0;padding:4px 0 5px}
+}
+</style>
+<style>
+/* a6: フライト情報（発着便一覧の試作にそろえる） */
+body.dl-flight-arr{--ft:#1d4ed8;--fs:#dbe6fd;--fb:#eef3fd;background:var(--fb)}
+body.dl-flight-dep{--ft:#b4233c;--fs:#f8dde2;--fb:#fcf0f2;background:var(--fb)}
+body.dl-flight-arr main,body.dl-flight-dep main{background:var(--fb)}
+#dl-flights .dl-days{border-bottom:4px solid var(--ft);padding-bottom:8px}
+#dl-flights [data-dl-dir]{background:#fff;border:2px solid;border-radius:6px;font-size:19px;font-weight:bold;min-height:44px}
+#dl-flights [data-dl-dir=arr]{border-color:#1d4ed8;color:#1d4ed8}
+#dl-flights [data-dl-dir=dep]{border-color:#b4233c;color:#b4233c}
+#dl-flights [data-dl-dir=arr][aria-pressed=true]{background:#1d4ed8;color:#fff}
+#dl-flights [data-dl-dir=dep][aria-pressed=true]{background:#b4233c;color:#fff}
+#dl-flights .dl-controls button[aria-pressed=true]{background:var(--ft);border-color:var(--ft);color:#fff;font-weight:bold}
+#dl-flight-summary{flex-basis:100%;font-size:13px;color:#56616e}
+#dl-flight-summary b{color:#1d2733}
+#dl-flight-summary:empty{display:none}
+#dl-flights .dl-fhead{background:var(--fs);color:#44505e;font-size:13px;align-items:center}
+#dl-flights .dl-fhead .p{display:none}
+#dl-flights .dl-fhead,#dl-flights .dl-frow{grid-template-columns:40px minmax(64px,1fr) 46px 46px minmax(66px,1fr);border-bottom:1px solid #dde2ea}
+#dl-flights .dl-frow{background:#fff;color:#1d2733}
+#dl-flights .dl-frow.dl-delay{background:#fffaf0}
+#dl-flights .dl-frow.dl-cancel{background:#fff6f5}
+#dl-flights .dl-frow.dl-completed,#dl-flights .dl-frow.dl-completed .dl-ap{background-color:#fff;color:#8a94a1}
+#dl-flights .dl-frow .dl-logo{max-width:40px}
+#dl-flights .dl-fn{font-size:15px;white-space:nowrap}
+#dl-flights .c-id br{display:none}
+#dl-flights :is(.dl-fncell,.dl-ap){display:block}
+#dl-flights .dl-ap{font-size:13px}
+#dl-flights :is(.dl-cs,.dl-kind){display:none}
+#dl-flights .dl-gate{display:block;font-size:12px;color:#6b7684}
+#dl-flights :is(.c-s,.dl-new){font-size:17px;font-weight:bold;font-variant-numeric:tabular-nums;white-space:nowrap}
+#dl-flights .dl-pre{display:block;font-style:normal;font-size:11px;line-height:1.2;color:#6b7684}
+#dl-flights .dl-new.late{color:#b45309}
+#dl-flights .dl-new.early{color:#1f6feb}
+#dl-flights .dl-new.done{color:#18794e}
+#dl-flights .c-s.dl-strike{text-decoration:line-through;color:#b42318}
+#dl-flights :is(.dl-flight-badge,.dl-stbox){display:inline-block;font-size:13px;font-weight:bold;border-radius:4px;padding:2px 5px;background:#f1f2f5;color:#5d6775}
+#dl-flights .dl-stbox{font-weight:normal}
+#dl-flights .dl-min{white-space:nowrap}
+#dl-flights .dl-frow .dl-flight-badge.st-ontime{background:#eef2f7;color:#334155}
+#dl-flights .dl-frow .dl-flight-badge.st-delayed{background:#fff4e0;color:#b45309}
+#dl-flights .dl-frow .dl-flight-badge.st-early{background:#e7f0ff;color:#1f6feb}
+#dl-flights .dl-frow .dl-flight-badge:is(.st-arrived,.st-departed){background:#e6f4ec;color:#18794e}
+#dl-flights .dl-frow .dl-flight-badge.st-leftgate{background:#eefaf1;color:#3f8f5a;border:1px solid #bfe3cb}
+#dl-flights .dl-frow .dl-flight-badge:is(.st-cancelled,.st-diverted){background:#fde8e6;color:#b42318}
+#dl-flights .dl-frow .dl-flight-badge:is(.st-timetable,.st-unknown){background:#f1f2f5;color:#6b7684;font-weight:normal}
+#dl-flights .dl-note{font-size:12px;color:#374151;line-height:1.4}
+#dl-flights .dl-now{background:#f5f0ff;border-top:2px solid #7c3aed;margin:0;padding:3px 0;text-align:center}
+#dl-flights .dl-now:before{display:none}
+#dl-flights .dl-now span{display:inline-block;background:#7c3aed;color:#fff;font-size:12px;border-radius:10px;white-space:nowrap}
+/* PC */
+body.wide-areas:is(.dl-flight-arr,.dl-flight-dep) #dl-panel{max-width:980px;margin:0;font-family:"Meiryo UI","Yu Gothic UI","Hiragino Sans",sans-serif}
+.wide-areas #dl-flights .dl-days{justify-content:flex-start;gap:8px;margin-bottom:0;background:#fff;padding:10px 16px 8px}
+.wide-areas #dl-flights [data-dl-dir]{flex:none;padding:8px 30px}
+.wide-areas #dl-flights .dl-controls{margin:0 0 12px;padding:10px 16px;background:#fff;border-bottom:1px solid #dde2ea;gap:8px 16px}
+.wide-areas #dl-flights .dl-controls button{font-size:15px;padding:8px 14px;margin-right:-16px;background:#fff;border:1px solid #9aa6b4;border-radius:0}
+.wide-areas #dl-flights .dl-controls button[data-dl-kind=all]{border-radius:6px 0 0 6px}
+.wide-areas #dl-flights .dl-controls button[data-dl-kind=intl]{border-radius:0 6px 6px 0;margin-right:0}
+.wide-areas #dl-flights .dl-controls button[aria-pressed=true]{background:var(--ft)}
+.wide-areas #dl-flights .dl-controls label{font-size:15px}
+.wide-areas #dl-flight-summary{flex-basis:auto;margin-left:8px;font-size:14px}
+.wide-areas #dl-flights .dl-ftable{display:grid;grid-template-columns:repeat(6,auto) minmax(0,276px);width:fit-content;max-width:100%;box-sizing:border-box;background:#fff;border:1px solid #dde2ea}
+.wide-areas #dl-flights :is(#dl-flight-rows,.dl-fhead,.dl-frow,.dl-now){display:grid;grid-column:1/-1;grid-template-columns:subgrid;gap:0;padding:0}
+.wide-areas #dl-flight-rows>p{grid-column:1/-1;text-align:center;color:#6b7684}
+.wide-areas #dl-flights .dl-fhead{border:0}
+.wide-areas #dl-flights .dl-frow{border:0;border-top:1px solid #dde2ea;align-items:center;font-size:16px}
+.wide-areas #dl-flights .dl-fhead .m{display:none}
+.wide-areas #dl-flights .dl-fhead .p{display:inline}
+.wide-areas #dl-flights :is(.c-id,.c-st){display:contents}
+.wide-areas #dl-flights .dl-fhead>span:not(.c-id,.c-st),.wide-areas #dl-flights :is(.h-fn,.h-ap,.h-st,.h-note){padding:6px 18px;grid-row:1;text-align:center}
+.wide-areas #dl-flights .dl-frow>span:not(.c-id,.c-st),.wide-areas #dl-flights :is(.dl-fncell,.dl-ap,.dl-stw,.dl-note){grid-row:1;padding:12px 18px;text-align:center;min-width:0}
+.wide-areas #dl-flights .c-lg{grid-column:1}
+.wide-areas #dl-flights .dl-frow .c-lg{padding-left:14px;padding-right:14px;min-width:42px}
+.wide-areas #dl-flights :is(.h-ap,.dl-ap){grid-column:2;white-space:nowrap}
+.wide-areas #dl-flights :is(.h-fn,.dl-fncell){grid-column:3}
+.wide-areas #dl-flights .c-s{grid-column:4}
+.wide-areas #dl-flights .c-chg{grid-column:5;min-width:60px}
+.wide-areas #dl-flights :is(.h-st,.dl-stw){grid-column:6;white-space:nowrap}
+.wide-areas #dl-flights :is(.h-note,.dl-note){grid-column:7}
+.wide-areas #dl-flights .dl-frow .dl-note{text-align:left}
+.wide-areas #dl-flights .dl-frow .dl-logo{max-width:64px;height:auto;max-height:20px;vertical-align:middle;object-position:center}
+.wide-areas #dl-flights .dl-fn{font-size:18px}
+.wide-areas #dl-flights .dl-ap{font-size:17px}
+.wide-areas #dl-flights .dl-cs{display:block;font-size:13px;color:#6b7684}
+.wide-areas #dl-flights .dl-kind{display:table;margin:2px auto 0;font-style:normal;font-size:12px;padding:1px 6px;border-radius:3px;background:#e0e7ff;color:#3730a3}
+.wide-areas #dl-flights :is(.c-s,.dl-new){font-size:22px}
+.wide-areas #dl-flights .dl-pre{display:none}
+.wide-areas #dl-flights :is(.dl-flight-badge,.dl-stbox){font-size:15px;padding:3px 10px}
+.wide-areas #dl-flights .dl-note{display:block;font-size:13px;overflow-wrap:anywhere}
+.wide-areas #dl-flights .dl-now{border-top:2px solid #7c3aed;padding:3px 0}
+.wide-areas #dl-flights .dl-now span{grid-column:5;justify-self:center;margin:0 -40px;padding:1px 8px}
+/* a6: スマホの記号の説明は「記号」ボタンで開閉 */
+#legend-toggle{display:none}
+@media(max-width:600px),(pointer:coarse) and (max-height:600px){
+ #legend-box>summary{display:none}
+ #legend-box{margin:0}
+ #queue-bar{gap:5px}
+ #queue-bar #legend-toggle{display:block;flex:none;min-height:44px;min-width:44px;margin:0;padding:4px 8px;font-size:12px;white-space:nowrap}
+ #queue-bar #legend-toggle[aria-expanded=true]{background:#173a52;color:#fff}
+ #queue-bar #undo{margin-left:0;padding:4px 8px}
+ .queue-view #queue-bar #legend-toggle{display:none}
+}
+</style>
 </head>
 <body>
+<div id="top-info"><span class="stamp" id="data-stamp"></span><b id="device-label"></b></div>
+<nav class="view-switch" id="main-tabs" aria-label="表示切替"><button id="view-overview" aria-pressed="false">全体図</button><button id="view-areas" aria-pressed="true">エリア別</button><button id="view-departlist" type="button" aria-pressed="false" aria-label="出発一覧">出発</button><button id="view-returnlist" type="button" aria-pressed="false" aria-label="帰着一覧">帰着</button><button id="view-flights" type="button" aria-pressed="false" aria-label="フライト情報">フライト</button><button id="admin-session-open" type="button">設定</button></nav>
 <div id="readonly-band" hidden>閲覧専用（全体図）　車番・便名の確認は「エリア別」で</div>
 <header>
 <div class="heading"><div class="eyebrow">広島空港店<span class="title-extra"> / PARKING OPERATIONS</span></div>
-<div class="topline"><h1>出発・帰着ダッシュボード<span class="title-extra">｜同期試作</span></h1><span class="stamp" id="data-stamp"></span></div></div><div id="data-warning" role="alert" hidden></div>
+<div class="topline"><h1>出発・帰着ダッシュボード<span class="title-extra">｜同期試作</span></h1></div></div><div id="data-warning" role="alert" hidden></div>
 <div class="notice" id="pending-send" role="status" hidden>送信完了前はこのページを閉じないでください。</div>
-<nav class="view-switch" aria-label="表示切替"><button id="view-overview" aria-pressed="false">全体図</button><button id="view-areas" aria-pressed="true">エリア別</button><button id="view-departlist" type="button" aria-pressed="false">出発一覧</button><button id="view-flights" type="button" aria-pressed="false">フライト情報</button><p class="overview-help">閲覧専用：ピンチで拡大・指で移動。入力はエリア別表示で行います</p><button id="admin-session-open" type="button">設定</button></nav>
-<div class="tools"><button id="undo">直前操作を<br class="dl-undo-break">元に戻す</button><b id="device-label"></b><span id="save-status" role="status"></span></div>
+<p id="view-help" class="overview-help">閲覧専用：ピンチで拡大・指で移動。入力はエリア別表示で行います</p>
+<div class="tools"><span id="save-status" role="status"></span></div>
 <p id="name-notice" role="status" hidden></p>
-<div class="notice" id="connection" role="status">切断中（再接続待ち・入力は後で送信）</div><details hidden><summary>同期の実測</summary><p id="last-received" role="status">最終受信：まだありません</p><p class="help">他端末の配置更新のサーバー確定時刻から受信まで（推定）。初回一覧は除外。クリアは時刻情報が消えるため計測対象外。負値は時刻推定の誤差です。</p><ol id="measurements"><li>まだありません</li></ol></details><div class="legend"><span><b class="tag today">今</b> 今日出発</span><span><b class="tag tomorrow">明</b> 明日出発</span><span><i class="redsample"></i> 1時間以内</span><span>灰色＝予定未確認</span><span>◆＝装備あり</span><span class="danger">赤文字＝取り違え注意・要選択</span><span>≠＝配置指示と異なる</span></div>
+<div class="notice" id="connection" role="status">切断中（再接続待ち・入力は後で送信）</div><details hidden><summary>同期の実測</summary><p id="last-received" role="status">最終受信：まだありません</p><p class="help">他端末の配置更新のサーバー確定時刻から受信まで（推定）。初回一覧は除外。クリアは時刻情報が消えるため計測対象外。負値は時刻推定の誤差です。</p><ol id="measurements"><li>まだありません</li></ol></details><details id="legend-box" open><summary>記号の説明</summary><div class="legend"><span><b class="tag today">今</b> 今日出発</span><span><b class="tag tomorrow">明</b> 明日出発</span><span><i class="redsample"></i> 1時間以内</span><span>灰色＝予定未確認</span><span>◆＝装備あり</span><span class="danger">赤文字＝取り違え注意・要選択</span><span>≠＝配置指示と異なる</span></div></details>
 <details id="overview-extras" hidden><summary>その他の操作・説明</summary><div id="overview-extras-body"></div></details>
 </header>
 <main>
 <section id="dl-panel" hidden>
   <div id="dl-sync-error" role="alert"></div>
   <div id="dl-depart">
+    <h2>出発一覧</h2>
     <div class="dl-days"><button id="dl-today" type="button">当日</button><button id="dl-tomorrow" type="button">翌日</button></div>
     <p id="dl-reference"></p><p class="dl-legend"><span><i class="dl-dot depart"></i> 出発レーン</span><span><b class="dl-equip">◆</b> 装備</span><span class="dl-badge">申し送り</span><span><i class="dl-dot delay"></i> 遅延</span><span><i class="dl-dot cancel"></i> 欠航</span></p>
     <div id="dl-rows"></div><p>車両が未割り当ての予約は表示されません</p>
   </div>
   <div id="dl-flights" hidden><h2>フライト情報</h2>
     <div class="dl-days"><button type="button" data-dl-dir="arr">到着</button><button type="button" data-dl-dir="dep">出発</button></div>
-    <div class="dl-controls"><button data-dl-kind="all">すべて</button><button data-dl-kind="dom">国内線</button><button data-dl-kind="intl">国際線</button><label><input id="dl-hide" type="checkbox"> <span id="dl-hide-label">到着済みを隠す</span></label><label><input id="dl-changed" type="checkbox"> 変更・遅延・欠航のみ</label></div>
-    <p id="dl-flight-warning" role="status"></p><p id="dl-flight-reference"></p><div class="dl-fhead"><span>会社</span><span>便名・発着地</span><span>定刻</span><span>変更</span><span>状況・備考</span></div><div id="dl-flight-rows"></div>
+    <div class="dl-controls"><button data-dl-kind="all">すべて</button><button data-dl-kind="dom">国内線</button><button data-dl-kind="intl">国際線</button><label><input id="dl-hide" type="checkbox"> <span id="dl-hide-label">到着済みを隠す</span></label><label><input id="dl-changed" type="checkbox"> 変更・遅延・欠航のみ</label><span id="dl-flight-summary"></span></div>
+    <p id="dl-flight-warning" role="status"></p><p id="dl-flight-reference"></p><div class="dl-ftable"><div class="dl-fhead"><span><span class="m">会社</span><span class="p">航空会社</span></span><span class="c-id"><span class="h-fn">便名</span><span class="m">・</span><span class="h-ap"><span class="m">発着地</span><span class="p" id="dl-ap-head">出発地</span></span></span><span>定刻</span><span>変更</span><span class="c-st"><span class="h-st">状況</span><span class="m">・</span><span class="h-note">備考</span></span></div><div id="dl-flight-rows"></div></div>
   </div>
+  <div id="dl-return" hidden><h2>帰着一覧</h2><p>準備中です</p></div>
   <div id="dl-fresh" role="status"></div><footer class="dl-footer">公共交通オープンデータセンターのデータと広島空港の発表を利用<br>正確性・完全性は保証されません<br>内容について公共交通事業者へ直接問い合わせないでください<br>問い合わせ先：レンタカー本部（honbu@r-hiroshima.com）</footer>
 </section>
 
 <p id="data-empty" class="muted" role="status">司令塔がまだデータを送っていません</p>
-<div class="tab-strip"><nav class="tabs" aria-label="駐車エリア切替" id="tabs"></nav><button type="button" id="queue-tab" data-queue-view aria-controls="queue-panel" aria-selected="false"></button></div>
+<div id="queue-bar"><button type="button" id="queue-tab" data-queue-view aria-controls="queue-panel" aria-selected="false"></button><button type="button" id="legend-toggle" aria-label="記号の説明" aria-controls="legend-box" aria-expanded="true">記号</button><button type="button" id="undo" aria-label="直前操作を元に戻す">元に戻す</button></div>
+<div class="tab-strip"><nav class="tabs" aria-label="駐車エリア切替" id="tabs"></nav></div>
 <section id="queue-panel" aria-labelledby="queue-heading" hidden>
   <div class="queue-top"><div><h2 id="queue-heading">出庫待ち順</h2><p id="queue-size"></p></div><button type="button" class="primary" id="queue-add">＋ 4桁で受付</button></div>
   <h2 id="queue-docked-heading" hidden>出庫待ち順<small id="queue-docked-size"></small></h2>
