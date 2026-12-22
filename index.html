@@ -987,6 +987,9 @@ function dlFlightSummary(data,dir,fresh,now,today,current){
   const late=all.filter(x=>x.st.valid&&x.st.status==='delayed'&&!done(x)).length,off=all.filter(x=>x.st.valid&&x.st.status==='cancelled').length,unsure=left.filter(x=>!x.st.valid).length;
   return '全便：これから'+(document.body.classList.contains('wide-areas')?(dir==='arr'?'到着':'出発'):'')+' <b>'+left.length+'</b>便　遅延 <b>'+late+'</b>便'+(off?'　欠航 <b>'+off+'</b>便':'')+(unsure?'（うち確認中 '+unsure+'便）':'');
 }
+// 便名 → FlightAware。国際線・春秋航空は2文字の会社記号を3文字へ読み替える。対応のない会社はリンクにしない。
+const DL_FA={JAL:'JAL',ANA:'ANA',IBX:'IBX','7C':'JJA',CI:'CAL',RF:'EOK',VJ:'VJC',UO:'HKE',IJ:'SJO'};
+function dlFlightLink(n){const m=/^(JAL|ANA|IBX|7C|CI|RF|VJ|UO|IJ)0*([1-9]\d{0,3})$/.exec(dlNormalize(n));return m?'<a class="dl-fa" href="https://ja.flightaware.com/live/flight/'+DL_FA[m[1]]+m[2]+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(n)+' FlightAwareで見る（新しいタブ）">'+esc(n)+'</a>':esc(n);}
 function dlFlightRow(f,st,dir){
   const ok=st.valid,cl=ok&&st.completed?' dl-completed':ok&&st.status==='cancelled'?' dl-cancel':ok&&st.status==='delayed'?' dl-delay':'';
   // 送信役は note→reason→搭乗ゲートの順で1つを note に入れる。出発便の英数字1〜3文字はゲート。
@@ -1001,7 +1004,7 @@ function dlFlightRow(f,st,dir){
     const kind=['ontime','delayed','early','arrived','departed','leftgate','cancelled','diverted','timetable'].includes(st.status)?st.status:'unknown';
     status='<span class="dl-flight-badge st-'+kind+(kind==='cancelled'?' cancel':kind==='delayed'?' delay':'')+'">'+esc(st.label)+(mins?' <span class="dl-min">'+esc(mins)+'</span>':'')+'</span>';
   }
-  return '<div class="dl-frow'+cl+'"><span class="c-lg">'+dlLogo(f)+'</span><span class="c-id"><span class="dl-fncell"><b class="dl-fn">'+esc(f.n)+'</b>'+(f.x?'<span class="dl-cs">'+esc(f.x)+'</span>':'')+(gate?'<span class="dl-gate">ゲート'+esc(gate)+'</span>':'')+'</span><br><span class="dl-ap">'+esc(f.pn)+(f.k==='intl'?'<em class="dl-kind">国際</em>':'')+'</span></span><span class="c-s'+(ok&&st.status==='cancelled'?' dl-strike':'')+'">'+esc(f.s)+'</span><span class="c-chg">'+chg+'</span><span class="c-st"><span class="dl-stw">'+status+'</span>'+(ok&&f.note&&!gate?'<span class="dl-note">'+esc(f.note)+'</span>':'')+'</span></div>';
+  return '<div class="dl-frow'+cl+'"><span class="c-lg">'+dlLogo(f)+'</span><span class="c-id"><span class="dl-fncell"><b class="dl-fn">'+dlFlightLink(f.n)+'</b>'+(f.x?'<span class="dl-cs">'+esc(f.x)+'</span>':'')+(gate?'<span class="dl-gate">ゲート'+esc(gate)+'</span>':'')+'</span><br><span class="dl-ap">'+esc(f.pn)+(f.k==='intl'?'<em class="dl-kind">国際</em>':'')+'</span></span><span class="c-s'+(ok&&st.status==='cancelled'?' dl-strike':'')+'">'+esc(f.s)+'</span><span class="c-chg">'+chg+'</span><span class="c-st"><span class="dl-stw">'+status+'</span>'+(ok&&f.note&&!gate?'<span class="dl-note">'+esc(f.note)+'</span>':'')+'</span></div>';
 }
 function dlRender(){try{dlRenderInner();}catch(_){clearTimeout(dlExpiryTimer);dlExpiryTimer=null;for(const id of ['dl-rows','dl-flight-rows']){$(id).textContent='表示できませんでした';$(id)._items=[];}for(const id of ['dl-fresh','dl-flight-warning','dl-reference','dl-flight-reference','dl-flight-summary'])$(id).textContent='';dlCloseDetail();console.error('一覧の表示に失敗しました');}}
 function dlRenderInner(){for(const d of ['arr','dep'])document.body.classList.toggle('dl-flight-'+d,dlMode==='flights'&&dlDirection===d);if(!dlMode||!$('dl-panel')){clearTimeout(dlExpiryTimer);dlExpiryTimer=null;return;}const back=dlMode==='return';$('dl-return').hidden=!back;$('dl-fresh').hidden=back;document.querySelector('.dl-footer').hidden=back;
@@ -1799,6 +1802,14 @@ body.wide-areas #dl-panel:has(#dl-return:not([hidden])){max-width:1100px;margin:
 .wide-areas #dl-flights .dl-frow>span:not(.c-id,.c-st),.wide-areas #dl-flights :is(.dl-fncell,.dl-ap,.dl-stw,.dl-note){padding-inline:8px 4px}
 .wide-areas #dl-flights .dl-now span{margin-left:8px}
 }
+
+/* フライト情報の便名リンク：文字の大きさ・色は変えず細い下線だけ。押せる範囲はスマホ＝便名と発着地、PC＝便名の欄 */
+#dl-flights .dl-fa{color:inherit;text-decoration:underline 1px #6f8798;text-underline-offset:3px}
+#dl-flights .dl-fa::after{content:'';position:absolute;inset:0}
+body:not(.wide-areas) #dl-flights .dl-frow .c-id,.wide-areas #dl-flights .dl-frow .dl-fncell{position:relative}
+#dl-flights .dl-fa:focus-visible{outline:none}
+#dl-flights .dl-fa:focus-visible::after{outline:3px solid #182733;outline-offset:-3px}
+@media(hover:hover) and (pointer:fine){#dl-flights .dl-fa:hover{color:#1d4ed8;text-decoration-color:currentColor}}
 </style>
 </head>
 <body>
