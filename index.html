@@ -1511,7 +1511,7 @@ body.dl-flight-arr main,body.dl-flight-dep main{background:var(--fb)}
 #dl-flight-summary:empty{display:none}
 #dl-flights .dl-fhead{background:var(--fs);color:#44505e;font-size:13px;align-items:center}
 #dl-flights .dl-fhead .p{display:none}
-#dl-flights .dl-fhead,#dl-flights .dl-frow{grid-template-columns:40px minmax(64px,1fr) 46px 46px minmax(66px,1fr);border-bottom:1px solid #dde2ea}
+#dl-flights .dl-fhead,#dl-flights .dl-frow{grid-template-columns:40px 82px 57px 57px minmax(0,1fr);border-bottom:1px solid #dde2ea}
 #dl-flights .dl-frow{background:#fff;color:#1d2733}
 #dl-flights .dl-frow.dl-delay{background:#fffaf0}
 #dl-flights .dl-frow.dl-cancel{background:#fff6f5}
@@ -1542,6 +1542,26 @@ body.dl-flight-arr main,body.dl-flight-dep main{background:var(--fb)}
 #dl-flights .dl-note{font-size:12px;color:#374151;line-height:1.4}
 #dl-flights .dl-now{background:#f5f0ff;border-top:2px solid #7c3aed;margin:0;padding:3px 0;text-align:center}
 #dl-flights .dl-now:before{display:none}
+body:not(.wide-areas) #dl-flights :is(.dl-fhead,.dl-frow){grid-template-columns:36px 68px 40px 50px 50px minmax(0,1fr);gap:0 4px;align-items:baseline}
+body:not(.wide-areas) #dl-flights .dl-frow{padding-top:8px;padding-bottom:8px}
+body:not(.wide-areas) #dl-flights :is(.c-id,.c-st){display:contents}
+body:not(.wide-areas) #dl-flights .dl-fhead :is(.c-id>.m,.c-st>.m,.h-note){display:none}
+body:not(.wide-areas) #dl-flights .dl-fhead{font-size:12px;white-space:nowrap}
+body:not(.wide-areas) #dl-flights .c-id br{display:none}
+body:not(.wide-areas) #dl-flights .c-lg{grid-column:1;grid-row:1;align-self:center}
+body:not(.wide-areas) #dl-flights :is(.h-fn,.dl-fncell){grid-column:2;grid-row:1}
+body:not(.wide-areas) #dl-flights :is(.h-ap,.dl-ap){grid-column:3;grid-row:1}
+body:not(.wide-areas) #dl-flights .dl-fhead>span:nth-child(3),body:not(.wide-areas) #dl-flights .c-s{grid-column:4;grid-row:1}
+body:not(.wide-areas) #dl-flights .dl-fhead>span:nth-child(4),body:not(.wide-areas) #dl-flights .c-chg{grid-column:5;grid-row:1}
+body:not(.wide-areas) #dl-flights :is(.h-st,.dl-stw){grid-column:6;grid-row:1}
+body:not(.wide-areas) #dl-flights .dl-note{grid-column:2/-1;grid-row:2;margin-top:3px}
+body:not(.wide-areas) #dl-flights .dl-pre{display:none}
+body:not(.wide-areas) #dl-flights .dl-frow .dl-logo{max-width:36px}
+body:not(.wide-areas) #dl-flights .dl-fn{font-size:13px}
+body:not(.wide-areas) #dl-flights .dl-ap{font-size:12px}
+body:not(.wide-areas) #dl-flights :is(.c-s,.dl-new){font-size:15px}
+body:not(.wide-areas) #dl-flights :is(.dl-flight-badge,.dl-stbox){font-size:12px;padding:2px 4px}
+@media(max-width:374px){body:not(.wide-areas) #dl-flights :is(.dl-fhead,.dl-frow){grid-template-columns:30px 62px 37px 43px 43px minmax(0,1fr);gap:0 2px}body:not(.wide-areas) #dl-flights .dl-frow .dl-logo{max-width:30px}body:not(.wide-areas) #dl-flights .dl-fn{font-size:12px}body:not(.wide-areas) #dl-flights :is(.c-s,.dl-new){font-size:13px}body:not(.wide-areas) #dl-flights :is(.dl-flight-badge,.dl-stbox){padding:2px}}
 #dl-flights .dl-now span{display:inline-block;background:#7c3aed;color:#fff;font-size:12px;border-radius:10px;white-space:nowrap}
 /* PC */
 body.wide-areas:is(.dl-flight-arr,.dl-flight-dep) #dl-panel{max-width:980px;margin:0;font-family:"Meiryo UI","Yu Gothic UI","Hiragino Sans",sans-serif}
