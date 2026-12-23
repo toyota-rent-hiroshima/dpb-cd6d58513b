@@ -674,7 +674,7 @@ function rtNameFilter(cars){
 }
 function setRtNameMode(m){
  if(!['all','dup','off'].includes(m))m='all';
- document.documentElement.dataset.rtname=m;
+ document.documentElement.dataset.rtname=m;$('rt-names').setAttribute('aria-pressed',String(m==='off'));
  document.querySelector('#settings-dialog input[name="rt-carname-mode"][value="'+m+'"]').checked=true;
  if(dlMode==='return')dlRender();
 }
@@ -778,6 +778,8 @@ $('settings-dialog').addEventListener('change',e=>{if(e.target.name!=='rt-carnam
 $('rt-today').onclick=()=>{rtDay=0;dlRender();};
 $('rt-tomorrow').onclick=()=>{rtDay=1;dlRender();};
 $('rt-hide').onclick=()=>{rtHide=!rtHide;dlRender();};
+// 「車名を隠す」：設定の「帰着一覧の車名」と同じ値を変える。もう一度押すと隠す前の選び方へ戻る。
+$('rt-names').onclick=()=>{const now=document.documentElement.dataset.rtname;if(now!=='off')prefSet('rt-carname-back',now);const m=now==='off'?prefGet('rt-carname-back')||'all':'off';setRtNameMode(m);prefSet('rt-carname-mode',m);};
 $('rt-alerts').onclick=e=>{const b=e.target.closest('[data-rt-alert]');if(!b)return;rtDetailKey=b.dataset.rtAlert;$('rt-full').showModal();rtRefreshFull();};
 $('rt-list').onclick=e=>{const b=e.target.closest('[data-rt-open]');if(!b)return;rtDetailKey=b.dataset.rtOpen;$('rt-full').showModal();rtRefreshFull();};
 $('rt-full-close').onclick=()=>$('rt-full').close();
@@ -2207,8 +2209,8 @@ body #map .sub-layout .tile{height:auto;min-height:44px;padding-top:5px;padding-
 #rt-root[hidden]{display:none}
 #rt-root .dl-days button{min-height:44px}
 #rt-root .rt-controls{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:0 0 6px}
-#rt-hide{min-height:44px;padding:4px 12px;font-size:14px;font-weight:bold}
-#rt-hide[aria-pressed=true]{background:#173a52;color:#fff;border-color:#173a52}
+#rt-hide,#rt-names{min-height:44px;padding:4px 12px;font-size:14px;font-weight:bold}
+#rt-hide[aria-pressed=true],#rt-names[aria-pressed=true]{background:#173a52;color:#fff;border-color:#173a52}
 #rt-root .rt-legend{display:flex;flex-wrap:wrap;gap:3px 9px;margin:0;font-size:12px;color:#40525f}
 #rt-root .rt-legend span{white-space:nowrap}
 #rt-root .rt-legend .rt-added{color:#141414}
@@ -2306,7 +2308,7 @@ body #map .sub-layout .tile{height:auto;min-height:44px;padding-top:5px;padding-
     <div class="dl-controls"><button data-dl-kind="all">すべて</button><button data-dl-kind="dom">国内線</button><button data-dl-kind="intl">国際線</button><label><input id="dl-changed" type="checkbox" aria-label="変更・遅延・欠航のみ"> <span class="dl-wide-text">変更・遅延・欠航のみ</span><span class="dl-phone-text" aria-hidden="true">変更のみ</span></label><span id="dl-flight-summary"></span></div>
     <p id="dl-flight-warning" role="status"></p><p id="dl-flight-reference"></p><button type="button" id="dl-flight-fold" class="dl-fold" aria-expanded="false" aria-controls="dl-flight-rows" hidden></button><div class="dl-ftable"><div class="dl-fhead"><span><span class="m">会社</span><span class="p">航空会社</span></span><span class="c-id"><span class="h-fn">便名</span><span class="m">・</span><span class="h-ap"><span class="m">発着地</span><span class="p" id="dl-ap-head">出発地</span></span></span><span><span class="m">時刻</span><span class="p">定刻</span></span><span>変更</span><span class="c-st"><span class="h-st">状況</span><span class="m">・</span><span class="h-note">備考</span></span></div><div id="dl-flight-rows"></div></div>
   </div>
-  <div id="dl-return" hidden><h2>帰着一覧</h2><p>準備中です</p><div id="rt-root" hidden><div class="dl-days"><button id="rt-today" type="button">当日</button><button id="rt-tomorrow" type="button">翌日</button></div><div class="rt-controls"><button id="rt-hide" type="button" aria-pressed="false">帰着済みを隠す</button><p class="rt-legend"><span><span class="rt-done">帰着<br>済</span> 帰着した車</span><span><b class="rt-added">追加</b> 今日増えた予定</span><span><b class="rt-manual">司令塔</b> 次予定</span><span><b class="rt-chip">今</b> 今日出発</span><span><b class="rt-chip tomorrow">明</b> 明日出発</span></p></div><div id="rt-alerts"></div><div id="rt-list"></div></div></div>
+  <div id="dl-return" hidden><h2>帰着一覧</h2><p>準備中です</p><div id="rt-root" hidden><div class="dl-days"><button id="rt-today" type="button">当日</button><button id="rt-tomorrow" type="button">翌日</button></div><div class="rt-controls"><button id="rt-hide" type="button" aria-pressed="false">帰着済みを隠す</button><button id="rt-names" type="button" aria-pressed="false">車名を隠す</button><p class="rt-legend"><span><span class="rt-done">帰着<br>済</span> 帰着した車</span><span><b class="rt-added">追加</b> 今日増えた予定</span><span><b class="rt-manual">司令塔</b> 次予定</span><span><b class="rt-chip">今</b> 今日出発</span><span><b class="rt-chip tomorrow">明</b> 明日出発</span></p></div><div id="rt-alerts"></div><div id="rt-list"></div></div></div>
   <div id="dl-fresh" role="status"></div><footer class="dl-footer">公共交通オープンデータセンターのデータと広島空港の発表を利用<br>正確性・完全性は保証されません<br>内容について公共交通事業者へ直接問い合わせないでください<br>問い合わせ先：レンタカー本部（honbu@r-hiroshima.com）</footer>
 </section>
 
