@@ -95,12 +95,12 @@ function prefSet(k,v){try{if(v)localStorage.setItem(PREF+k,v);else localStorage.
 // 表示の選択だけ保存。既定は従来のエリア別（PCでは従来の全エリア）。
 let overview=prefGet('view')==='overview';
 // 元の位置を記録し、エリア別へ戻したら従来の順序・開閉状態を復元する。
-const viewExtras=Array.from(document.querySelectorAll('header .heading > .eyebrow,header h1,header > .notice:not(#connection):not(#pending-send),#view-help,header > .tools,header > details:not(#overview-extras)')).map(node=>{const marker=document.createComment('area-view-position');node.before(marker);return {node,marker};});
+const viewExtras=Array.from(document.querySelectorAll('header .heading > .eyebrow,header h1,header > .notice:not(#connection):not(#pending-send),#view-help,header > .tools,header > details:not(#overview-extras),header > #legend-row')).map(node=>{const marker=document.createComment('area-view-position');node.before(marker);return {node,marker};});
 const compactHeader=matchMedia('(max-width:600px), (pointer:coarse) and (max-height:600px)');
 function applyViewport(){document.body.classList.toggle('wide-areas',!compactHeader.matches);}
 compactHeader.addEventListener('change',()=>{applyViewport();render();});
 const desktopType=matchMedia('(width > 600px) and (not (pointer:coarse))');
-const setDesktopType=()=>document.body.classList.toggle('desktop-type',desktopType.matches);
+const setDesktopType=()=>{document.body.classList.toggle('desktop-type',desktopType.matches);const undo=$('undo'),home=$(desktopType.matches?'legend-row':'queue-bar');if(undo.parentNode!==home)home.appendChild(undo);};
 desktopType.addEventListener('change',()=>{setDesktopType();render();});setDesktopType();
 applyViewport();
 function updateSticky(){
@@ -1516,7 +1516,7 @@ body.overview{background:#323941}.overview footer>.help{color:#e2e8f0}
 #detail-cue{position:absolute;bottom:74px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#173a52;color:white;border-radius:999px;padding:5px 12px;font-size:12px;pointer-events:none}
 #detail-cue[hidden]{display:none}
 </style><style>
-body.dl-active #undo{display:none!important}body.dl-active main > :not(#dl-panel):not(#data-empty){display:none!important}body.dl-active header > :is(.legend,.tools,details,.notice:not(#connection):not(#pending-send)){display:none}body.dl-active #dl-panel{display:block}#dl-panel{max-width:1100px;margin:auto;font-size:14px;color:#182733}#dl-panel[hidden]{display:none!important}.view-switch{flex-wrap:nowrap!important;gap:3px!important}.view-switch>button{min-width:0;white-space:nowrap}.view-switch #view-departlist,.view-switch #view-flights{padding:6px 4px;font-size:12px}@media(max-width:600px){.view-switch>button{flex:1 1 0;padding:5px 1px!important;font-size:12px!important}.view-switch .overview-help{display:none!important}}
+body.dl-active #undo{display:none!important}body.dl-active main > :not(#dl-panel):not(#data-empty){display:none!important}body.dl-active header > :is(.legend,.tools,details,#legend-row,.notice:not(#connection):not(#pending-send)){display:none}body.dl-active #dl-panel{display:block}#dl-panel{max-width:1100px;margin:auto;font-size:14px;color:#182733}#dl-panel[hidden]{display:none!important}.view-switch{flex-wrap:nowrap!important;gap:3px!important}.view-switch>button{min-width:0;white-space:nowrap}.view-switch #view-departlist,.view-switch #view-flights{padding:6px 4px;font-size:12px}@media(max-width:600px){.view-switch>button{flex:1 1 0;padding:5px 1px!important;font-size:12px!important}.view-switch .overview-help{display:none!important}}
 @media(max-width:600px){.view-switch{flex-wrap:wrap!important}.view-switch #undo{flex:1 0 100%;max-width:100%}}
 .dl-days{display:flex;gap:6px;margin-bottom:8px}.dl-days button{flex:1;min-width:0;min-height:40px;font-weight:bold}.dl-days button[aria-pressed=true],.dl-controls button[aria-pressed=true]{background:#173a52;color:white}.dl-legend,.dl-footer,#dl-reference,#dl-fresh{font-size:12px;color:#40525f}.dl-row{display:grid;grid-template-columns:105px minmax(0,1fr);gap:6px;padding:8px;border:1px solid #ccd8de;border-bottom:0;background:white}.dl-row:last-child{border-bottom:1px solid #ccd8de}.dl-row.dl-empty,.dl-row.dl-completed{background:#f4f6f7;color:#68777f}.dl-row.dl-delay{background:#fff1e3}.dl-row.dl-cancel{background:#ffeded}.dl-time{font-size:18px;font-weight:bold}.dl-cars{display:flex;flex-wrap:wrap;gap:5px}.dl-car{display:flex;flex-direction:column;min-width:82px;max-width:100%;min-height:56px;border:1px solid #8198a7;border-radius:5px;background:#e7f0f5;padding:3px 5px;text-align:left}.dl-car.unplaced{background:#fff;border:2px solid #173a52}.dl-car.done{background:#f0f1f1;border-color:#d0d5d8;color:#69747a}.dl-digits{font-size:22px;font-weight:bold;line-height:1.1}.dl-place{font-size:12px;overflow-wrap:anywhere}.dl-status{font-size:12px;margin-bottom:3px}.dl-badge{font-size:12px;background:#ffda54;color:#332500;padding:1px 3px;border-radius:3px}.dl-now{position:relative;text-align:center;background:#f5f0ff;margin:3px 0}.dl-now:before{content:'';position:absolute;left:0;right:0;top:50%;border-top:2px solid #7c3aed}.dl-now span{position:relative;background:#7c3aed;color:white;border-radius:9px;padding:1px 8px;font-size:12px}.dl-logo{height:18px;max-width:80px;object-fit:contain;object-position:left center}.dl-controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}.dl-controls button{font-size:12px;padding:6px}.dl-controls label{font-size:12px}.dl-fhead,.dl-frow{display:grid;grid-template-columns:44px minmax(68px,1fr) 42px 42px minmax(62px,1fr);gap:3px;border-bottom:1px solid #d6dfe4;padding:7px 3px;font-size:12px;overflow-wrap:anywhere}.dl-fhead{background:#173a52;color:white}.dl-frow{background:white}.dl-frow .dl-logo{max-width:42px}.dl-frow.dl-cancel{background:#ffeded}.dl-frow.dl-delay{background:#fff1e3}.dl-footer{margin-top:15px;line-height:1.6}#dl-detail{max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow:auto}#dl-detail dl{display:grid;grid-template-columns:90px minmax(0,1fr);gap:6px}#dl-detail dt{font-weight:bold}#dl-detail dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}#dl-panel button{cursor:pointer}@media(max-width:340px){.dl-row{grid-template-columns:87px minmax(0,1fr)}.dl-car{min-width:73px}}
 
@@ -1583,6 +1583,11 @@ body #top-info #device-label{flex:1 1 0;min-width:0;margin:0;text-align:right;fo
 #legend-box>.legend{margin-top:0}
 .wide-areas:not(.overview):not(.dl-active) main{padding-top:4px}
 .wide-areas #queue-bar #undo{min-height:34px}
+#queue-bar:has(>#queue-tab[hidden]):not(:has(>#undo)){display:none}
+#legend-row{position:relative}
+#legend-row>#undo{position:absolute;top:0;left:100px;min-height:28px;height:28px;padding:0 12px;font-size:12px;line-height:1;white-space:nowrap}
+.desktop-type:not(.overview):not(.dl-active) #legend-box>summary{line-height:28px;width:max-content;margin-bottom:3px}
+.overview #undo{display:none}
 .queue-view #legend-box{display:none}
 #queue-bar{display:flex;align-items:center;gap:8px;margin:0 0 4px}
 #queue-bar #queue-tab{flex:1 1 auto;margin:0;min-height:44px}
@@ -2006,7 +2011,7 @@ html:has(body.dl-active){overflow-anchor:none}
 <p id="view-help" class="overview-help">閲覧専用：ピンチで拡大・指で移動。入力はエリア別表示で行います</p>
 <div class="tools"><span id="save-status" role="status"></span></div>
 <p id="name-notice" role="status" hidden></p>
-<div class="notice" id="connection" role="status">切断中（再接続待ち・入力は後で送信）</div><details hidden><summary>同期の実測</summary><p id="last-received" role="status">最終受信：まだありません</p><p class="help">他端末の配置更新のサーバー確定時刻から受信まで（推定）。初回一覧は除外。クリアは時刻情報が消えるため計測対象外。負値は時刻推定の誤差です。</p><ol id="measurements"><li>まだありません</li></ol></details><details id="legend-box" open><summary>記号の説明</summary><div class="legend"><span><b class="tag today">今</b> 今日出発</span><span><b class="tag tomorrow">明</b> 明日出発</span><span><i class="redsample"></i> 1時間以内</span><span>灰色＝予定未確認</span><span><b class="equip-key">◆</b>＝装備あり</span><span class="danger">赤文字＝取り違え注意・要選択</span><span>≠＝配置指示と異なる</span></div></details>
+<div class="notice" id="connection" role="status">切断中（再接続待ち・入力は後で送信）</div><details hidden><summary>同期の実測</summary><p id="last-received" role="status">最終受信：まだありません</p><p class="help">他端末の配置更新のサーバー確定時刻から受信まで（推定）。初回一覧は除外。クリアは時刻情報が消えるため計測対象外。負値は時刻推定の誤差です。</p><ol id="measurements"><li>まだありません</li></ol></details><div id="legend-row"><details id="legend-box" open><summary>記号の説明</summary><div class="legend"><span><b class="tag today">今</b> 今日出発</span><span><b class="tag tomorrow">明</b> 明日出発</span><span><i class="redsample"></i> 1時間以内</span><span>灰色＝予定未確認</span><span><b class="equip-key">◆</b>＝装備あり</span><span class="danger">赤文字＝取り違え注意・要選択</span><span>≠＝配置指示と異なる</span></div></details></div>
 <details id="overview-extras" hidden><summary>その他の操作・説明</summary><div id="overview-extras-body"></div></details>
 </header>
 <main>
