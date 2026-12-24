@@ -364,7 +364,7 @@ function connect(candidate,rotations=0){
     unsubscribers.push(onValue(ref(db,'s/'+key+'/switch'),snap=>{if(gen===generation){manualSwitches=snap.val()||Object.create(null);switchLoaded=true;reconcileSwitches();render();refreshOpenDetail();}},()=>{if(gen===generation){resetManualSwitch();render();refreshOpenDetail();}}));
     unsubscribers.push(onValue(ref(db,'s/'+key+'/memoDone'),snap=>{if(gen===generation){memoDoneRecords=snap.val()||Object.create(null);memoDoneLoaded=true;memoDoneFailed=false;reconcileMemoDone();render();refreshOpenDetail();dlRender();}},()=>{if(gen===generation){resetMemoDone();memoDoneFailed=true;render();refreshOpenDetail();dlRender();}}));
     unsubscribers.push(onValue(ref(db,'s/'+key+'/queue'),snap=>{if(gen===generation){queueStore=snap.val()||{};tickQueue();}},()=>{if(gen===generation){queueStore=null;queueMessage('受付順を読み込めません。規則の公開または接続を確認してください',true);}}));
-    watch(query(ref(db,'s/'+key+'/history'),limitToLast(50)),v=>{state.history=Object.entries(v||{}).sort((a,b)=>(b[1].at||0)-(a[1].at||0)||b[0].localeCompare(a[0])).map(([,h])=>h);render();});
+    watch(query(ref(db,'s/'+key+'/history'),limitToLast(500)),v=>{state.history=Object.entries(v||{}).sort((a,b)=>(b[1].at||0)-(a[1].at||0)||b[0].localeCompare(a[0])).map(([,h])=>h);render();});
   }catch{stopSession();gate('接続設定を確認してください');}
 }
 let dataRevision=0, workRevision=0;
@@ -787,7 +787,7 @@ function rtGo(reg){
  document.querySelector('#rt-root [data-k="'+CSS.escape(t.key)+'"]')?.scrollIntoView({block:'center'});
  rtHighlightTimer=setTimeout(()=>{rtHighlight=null;if(dlMode==='return')dlRender();},6000);
 }
-function resetReturn(){rtDetailKey=null;rtHighlight=null;clearTimeout(rtHighlightTimer);rtDay=0;rtHide=false;}
+function resetReturn(){rtDetailKey=null;rtHighlight=null;clearTimeout(rtHighlightTimer);rtDay=0;rtHide=false;dlHide=false;}
 $('settings-dialog').addEventListener('change',e=>{if(e.target.name!=='rt-carname-mode')return;setRtNameMode(e.target.value);prefSet('rt-carname-mode',e.target.value);});
 $('rt-today').onclick=()=>{rtDay=0;dlRender();};
 $('rt-tomorrow').onclick=()=>{rtDay=1;dlRender();};
@@ -970,7 +970,7 @@ const dep=SLOTS.filter(s=>s.area==='depart');
 const departure=dep.map((s,i)=>{const left=i<7,row=left?i+1:i-6;return '<div class="dep-position" style="grid-column:'+(left?1:2)+';grid-row:'+row+(s.label==='①'?' / span 2':'')+'">'+spatialTile(s,left?'left':'right')+'</div>';}).join('');
 const mapHtml='<div class="column far-left">'+simple('vertical')+'</div><div class="column left">'+section('wait',w)+'</div><div class="column middle">'+section('depart','<div class="dep-grid">'+departure+'</div>')+'<div class="mini-two">'+simple('fuel')+simple('wash')+'</div></div><div class="column right"><div class="landmark">レンタカー共同店舗<br><small>位置の目印・データなし</small></div>'+simple('roof')+subArea()+simple('share')+'</div>';
 renderParkingMap(mapHtml);layoutControls();fitOverview();
- const historyHtml=state.history.filter(h=>typeof h?.at==='number'&&h.at>=serverNow()-HISTORY_TTL).map(h=>'<li>'+esc(historyTime.format(h.at)+' / '+h.label+' / '+(h.byName||'名称未設定'))+'</li>').join('')||'<li>操作はまだありません</li>';
+ const historyHtml=state.history.filter(h=>typeof h?.at==='number'&&h.at>=serverNow()-HISTORY_TTL).slice(0,50).map(h=>'<li>'+esc(historyTime.format(h.at)+' / '+h.label+' / '+(h.byName||'名称未設定'))+'</li>').join('')||'<li>操作はまだありません</li>';
  const historyList=$('history');if(historyList.renderedHtml!==historyHtml){historyList.renderedHtml=historyHtml;historyList.innerHTML=historyHtml;}
 }
 function inputGate(){
@@ -996,7 +996,7 @@ $('open-slot-area').onclick=()=>{
   document.querySelector('[data-slot="'+id+'"]').scrollIntoView({block:'center'});
   if(shown(id))showDetail(id);else openEditor(id);
 };
-function put(p){if(overview||SHARE_IDS.has(selected)||!placementGate())return;const old=p.reg?Object.keys(state.placements).find(id=>id!==selected&&state.placements[id].reg===p.reg):null;const target=selected;const finish=()=>{if(!placementGate())return;commit((old?'移動 '+locationName(old)+' → ': '配置 ')+locationName(target)+' / '+p.digits,()=>{if(old)delete state.placements[old];state.placements[target]=clone(p);});};closeAll();if(old)ask('車両の移動確認','この車両は'+locationName(old)+'にあります。移動しますか？（移動先：'+locationName(target)+'）',finish);else finish();}
+function put(p){if(overview||SHARE_IDS.has(selected)||!placementGate())return;const old=p.reg?Object.keys(state.placements).find(id=>id!==selected&&state.placements[id].reg===p.reg):null;const target=selected;const finish=()=>{if(!placementGate())return;commit((old?'移動 '+locationName(old)+' → ': '配置 ')+locationName(target)+' / '+p.digits+(state.placements[target]?.digits&&state.placements[target].digits!==p.digits?'（入替 '+state.placements[target].digits+'）':''),()=>{if(old)delete state.placements[old];state.placements[target]=clone(p);});};closeAll();if(old)ask('車両の移動確認','この車両は'+locationName(old)+'にあります。移動しますか？（移動先：'+locationName(target)+'）',finish);else finish();}
 function choose(digits){if(overview||SHARE_IDS.has(selected)||!placementGate())return;const candidates=vehicles().filter(v=>v.digits===digits);pending=digits;if(candidates.length===1)return put({digits,reg:candidates[0].reg});if(candidates.length===0)return put({digits,reg:null,flag:'outside'});closeAll();$('candidates').innerHTML=candidates.map(v=>'<button class="candidate" data-reg="'+esc(v.reg)+'"><strong>'+esc(v.name)+' / '+esc(v.full)+'</strong>クラス '+esc(v.class)+' · 管理店舗 '+esc(v.store)+'</button>').join('');$('picker').showModal();}
 
 function updateDetailCue(){const sc=$('detail-scroll'),cue=$('detail-cue');if(!$('detail').open)return;const more=sc.scrollTop+sc.clientHeight<sc.scrollHeight-2;cue.hidden=!more;if(more){const bottom=sc.getBoundingClientRect().bottom;const has=[...sc.querySelectorAll('.memo-done-box')].some(e=>e.getBoundingClientRect().bottom>bottom);cue.textContent=has?'▼ 下に申し送りあり':'▼ 下に続きます';}}
@@ -1015,7 +1015,7 @@ $('confirm-yes').onclick=()=>{const fn=confirmAction;confirmAction=null;$('confi
 $('confirm-no').onclick=()=>{confirmAction=null;$('confirm').close();};
 $('change').onclick=()=>{$('detail').close();openEditor(selected);};
 $('resolve').onclick=()=>{if(!overview&&!SHARE_IDS.has(selected)&&state.placements[selected]){queueInput=false;$('unresolved').hidden=false;choose(state.placements[selected].digits);}};
-$('clear').onclick=()=>{const id=selected;if(overview||SHARE_IDS.has(id))return;closeAll();commit('クリア '+locationName(id),()=>{delete state.placements[id];});};
+$('clear').onclick=()=>{const id=selected;if(overview||SHARE_IDS.has(id))return;closeAll();commit('クリア '+locationName(id)+(state.placements[id]?.digits?' / '+state.placements[id].digits:''),()=>{delete state.placements[id];});};
 $('undo').onclick=()=>{
   if(overview||!state.undo||pendingWrites||!ready)return;
   const requested=state.undo;
@@ -1028,7 +1028,7 @@ $('undo').onclick=()=>{
       patch[path]=path.startsWith('placements/')&&value?stamped(value):value;
     }
     if(!Object.keys(patch).length){state.undo=null;$('save-status').textContent='戻せませんでした。割当が変わっています';render();return;}
-    sendPatch('直前操作を取り消し',patch,null,{undo:true});
+    sendPatch(('直前操作を取り消し（'+requested.label+'）').slice(0,120),patch,null,{undo:true});
   });
 };
 function eraseBlockReason(){
@@ -1307,8 +1307,8 @@ function dlFlightSummary(data,dir,fresh,now,today,current){
   return '全便：これから'+(document.body.classList.contains('wide-areas')?(dir==='arr'?'到着':'出発'):'')+' <b>'+left.length+'</b>便　遅延 <b>'+late+'</b>便'+(off?'　欠航 <b>'+off+'</b>便':'')+(unsure?'（うち確認中 '+unsure+'便）':'');
 }
 // 便名 → FlightAware。国際線・春秋航空は2文字の会社記号を3文字へ読み替える。対応のない会社はリンクにしない。
-const DL_FA={JAL:'JAL',ANA:'ANA',IBX:'IBX','7C':'JJA',CI:'CAL',RF:'EOK',VJ:'VJC',UO:'HKE',IJ:'SJO'};
-function dlFlightLink(n){const m=/^(JAL|ANA|IBX|7C|CI|RF|VJ|UO|IJ)0*([1-9]\d{0,3})$/.exec(dlNormalize(n));return m?'<a class="dl-fa" href="https://ja.flightaware.com/live/flight/'+DL_FA[m[1]]+m[2]+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(n)+' FlightAwareで見る（新しいタブ）">'+esc(n)+'</a>':esc(n);}
+const DL_FA={JAL:'JAL',ANA:'ANA',IBX:'IBX','7C':'JJA',CI:'CAL',KE:'KAL',RF:'EOK',VJ:'VJC',UO:'HKE',IJ:'SJO'};
+function dlFlightLink(n){const m=/^(JAL|ANA|IBX|7C|CI|KE|RF|VJ|UO|IJ)0*([1-9]\d{0,3})$/.exec(dlNormalize(n));return m?'<a class="dl-fa" href="https://ja.flightaware.com/live/flight/'+DL_FA[m[1]]+m[2]+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(n)+' FlightAwareで見る（新しいタブ）">'+esc(n)+'</a>':esc(n);}
 function dlFlightRow(f,st,dir){
   const ok=st.valid,cl=ok&&st.completed?' dl-completed':ok&&st.status==='cancelled'?' dl-cancel':ok&&st.status==='delayed'?' dl-delay':'';
   // 送信役は note→reason→搭乗ゲートの順で1つを note に入れる。出発便の英数字1〜3文字はゲート。
@@ -1327,9 +1327,37 @@ function dlFlightRow(f,st,dir){
 }
 // 済んだ便の折りたたみ。出発一覧の「済んだ行」＝時刻が今より前で、到着済み・欠航・便のない時間枠や団体・状態不明で定刻から20分超。
 function dlRowDone(row,st,current,otherDay){if(row.kind==='carshare')return false;if(otherDay){const last=row.items.map(x=>dlMin(x.r.time)).filter(v=>v!==null);return last.length>0&&dlMin(current)-Math.max(...last)>20;}if(!(row.time<current))return false;if(st?.valid){if(st.completed||st.status==='cancelled')return true;if(['delayed','early','ontime','leftgate','diverted'].includes(st.status))return false;}else if(!row.flight&&(row.kind==='timeslot'||row.kind==='group'))return true;return dlMin(current)-dlMin(row.time)>20;}
+let dlHide=false; // 出発済みを隠す（帰着と同じく、開き直すと解除）
+// v16：枠から消えた車を「出発済」とみなす。操作履歴を古い順に読み、車ごとの最後の操作が「消えた」なら対象。
+function dlGoneMap(){
+ const out=new Map();if(!dataLoaded||!sourceData||!offsetReady)return out;
+ const today=dlDayKey(),events=[],last=new Map(),here=new Set(),same=new Map();
+ for(const h of [...state.history].reverse()){
+  if(typeof h?.at!=='number'||typeof h.label!=='string')continue;
+  const undo=h.label.match(/^直前操作を取り消し（(.*)）$/);
+  if(undo){for(let i=events.length-1;i>=0;i--)if(events[i].label===undo[1]&&events[i].by===h.byName){events.splice(i,1);break;}continue;}
+  events.push({label:h.label,at:h.at,by:h.byName});
+ }
+ for(const e of events){
+  const off=e.label.match(/^クリア .* \/ (\d{4})$/),on=e.label.match(/^(?:配置|移動) .* \/ (\d{4})(?:（入替 (\d{4})）)?$/);
+  if(off)last.set(off[1],e.at);else if(on){last.delete(on[1]);if(on[2])last.set(on[2],e.at);}
+ }
+ if(!last.size)return out;
+ for(const p of Object.values(state.placements||{}))if(p?.digits)here.add(String(p.digits));
+ for(const reg of new Set([...Object.keys(sourceData.vehicles||{}),...Object.keys(sourceData.reservations||{})])){const d=String(sourceData.vehicles?.[reg]?.d4||reg.split('_')[0]);same.set(d,(same.get(d)||0)+1);}
+ for(const [reg,rs] of Object.entries(sourceData.reservations||{})){
+  const d=String(sourceData.vehicles?.[reg]?.d4||reg.split('_')[0]),at=last.get(d);
+  if(at===undefined||here.has(d)||same.get(d)!==1)continue;
+  // 出発予定の1時間前以降に消えたものだけ。同じ車に予約が複数あれば、時刻が最も近い1件。
+  const near=Object.values(rs||{}).filter(r=>r&&r.date===today&&r.kind!=='carshare'&&['予約','貸渡'].includes(r.status)).map(r=>({r,t:Date.parse(r.date+'T'+r.time+':00+09:00')})).filter(x=>Number.isFinite(x.t)).sort((a,b)=>Math.abs(a.t-at)-Math.abs(b.t-at))[0];
+  if(near&&at>=near.t-3600000&&dlDayKey(0)===new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo'}).format(at))out.set(near.r,at);
+ }
+ return out;
+}
+const dlLeft=(item,gone)=>item.r.status==='貸渡'||gone.has(item.r);
 function dlFoldButton(id,count,cars,todo,updated){const b=$(id);b.hidden=!count;const html=dlFoldOpen?'前の便をたたむ':'前の便を表示（'+count+'便'+(cars?'・<span class="dl-fold-warn">未出発 '+cars+'台</span>':'')+(todo?'・<span class="dl-fold-memo">申し送り '+todo+'台</span>':'')+(updated?'・<span class="dl-fold-updated">更新あり '+updated+'台</span>':'')+'）';if(b.innerHTML!==html)b.innerHTML=html;b.setAttribute('aria-expanded',String(dlFoldOpen));}
 // 再描画の前後で、下を見ている人の行の画面位置を合わせる（先頭にいるとき・画面や条件を切り替えたときは動かさない）。
-const dlSig=()=>[dlMode,dlDirection,dlDay,dlKind,$('dl-changed').checked,dlFoldOpen,rtDay,rtHide].join();
+const dlSig=()=>[dlMode,dlDirection,dlDay,dlKind,$('dl-changed').checked,dlFoldOpen,dlHide,rtDay,rtHide].join();
 const dlKeyRows=()=>[...document.querySelectorAll(dlMode==='depart'?'#dl-rows [data-k]':dlMode==='return'?'#rt-root [data-k]':'#dl-flight-rows [data-k]')];
 function dlAnchorSave(){if(!['depart','flights','return'].includes(dlMode)||scrollY<=0||dlSig()!==dlLastSig)return [];const h=document.querySelector('header'),top=['sticky','fixed'].includes(getComputedStyle(h).position)?Math.max(0,h.getBoundingClientRect().bottom):0;return dlKeyRows().map(e=>{const r=e.getBoundingClientRect();return {k:e.dataset.k,top:r.top,seen:r.height>0&&r.bottom>top};}).filter(x=>x.seen);}
 function dlAnchorRestore(saved){if(!saved.length)return;const now=new Map(dlKeyRows().map(e=>[e.dataset.k,e]));for(const a of saved){const r=now.get(a.k)?.getBoundingClientRect();if(!r?.height)continue;if(Math.abs(r.top-a.top)>=.5)scrollBy({top:r.top-a.top,behavior:'instant'});return;}}
@@ -1337,7 +1365,7 @@ function dlRender(){const anchor=dlAnchorSave();try{dlRenderInner();dlAnchorRest
 function dlRenderInner(){for(const d of ['arr','dep'])document.body.classList.toggle('dl-flight-'+d,dlMode==='flights'&&dlDirection===d);if(!dlMode||!$('dl-panel')){clearTimeout(dlExpiryTimer);dlExpiryTimer=null;return;}const back=dlMode==='return';$('dl-return').hidden=!back;$('dl-fresh').hidden=back;document.querySelector('.dl-footer').hidden=back;
 if(back){clearTimeout(dlExpiryTimer);dlExpiryTimer=null;$('dl-depart').hidden=$('dl-flights').hidden=true;dlCloseDetail();rtRender();return;}
 const now=serverNow(),today=dlDayKey(),date=dlDayKey(dlDay),current=jstParts().hour+':'+jstParts().minute,fresh=dlFresh(dlFlights,now,today);if(dlFoldDay!==today){dlFoldDay=today;dlFoldOpen=false;}$('dl-depart').hidden=dlMode!=='depart';$('dl-flights').hidden=dlMode!=='flights';$('dl-today').textContent='当日 '+dlShortDate(today);$('dl-tomorrow').textContent='翌日 '+dlShortDate(dlDayKey(1));$('dl-today').setAttribute('aria-pressed',String(dlDay===0));$('dl-tomorrow').setAttribute('aria-pressed',String(dlDay===1));$('dl-reference').textContent=(dlDay||fresh.stopped)&&dlFlights?.meta?.serviceDate?'定刻は '+dlShortDate(dlFlights.meta.serviceDate)+' のダイヤ（参考）':'';let freshText=fresh.missing?'運航情報なし':fresh.stopped?'運航情報の更新が止まっています（最終 '+(fresh.base!==null&&fresh.base!==undefined?new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(fresh.base)):'不明')+'）':'';const stamp=t=>t?new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(t)):'不明';$('dl-fresh').textContent=(dlMode==='depart'&&freshText?freshText+'　':'')+'運航データ生成：'+stamp(dlFlights?.meta?.liveAt)+'（公共交通オープンデータ）　広島空港発表：'+stamp(dlFlights?.meta?.hijAt);$('dl-flight-warning').textContent=freshText;const refText=fresh.stopped&&dlFlights?.meta?.serviceDate?'定刻は '+dlShortDate(dlFlights.meta.serviceDate)+' のダイヤ（参考）':'';$('dl-flight-reference').textContent=refText;const marker='<div class="dl-now"><span>いま '+esc(current)+'</span></div>';
- if(dlMode==='depart'&&(!dataLoaded||!sourceData)){$('dl-rows').innerHTML='<p>予約情報を確認中</p>';$('dl-rows')._items=[];$('dl-fold').hidden=true;}else if(dlMode==='depart'){dlRows=dlBuildRows(sourceData,dlFlights,date,!dlDay);const regs=new Map();for(const reg of new Set([...Object.keys(sourceData?.vehicles||{}),...Object.keys(sourceData?.reservations||{})])){const d=String(sourceData?.vehicles?.[reg]?.d4||reg.split('_')[0]);if(!regs.has(d))regs.set(d,new Set());regs.get(d).add(reg);}let nowShown=false,flat=[];const done=dlDay?[]:dlRows.filter(row=>dlRowDone(row,row.flight?dlFlightState(dlFlights,row.flight,now,today):null,current,Boolean(dlFlights?.meta)&&dlFlights.meta.serviceDate!==today)),kept=new Set(done.filter(row=>row.items.length).slice(-2)),folded=new Set(done.filter(row=>!kept.has(row)));const left=[...folded].flatMap(row=>row.items.filter(x=>x.r.status!=='貸渡')),memos=left.filter(x=>x.r.memo).map(x=>memoDoneView(x.reg,x.r).state);dlFoldButton('dl-fold',folded.size,left.length,memos.filter(s=>s==='todo').length,memos.filter(s=>s==='updated').length);let html=dlRows.map(row=>{let prefix='';const key=' data-k="'+esc(row.slot+'|'+(row.items.length?1:0))+'"',hide=folded.has(row)&&!dlFoldOpen?' dl-folded':'';if(!dlDay&&!nowShown&&(row.kind==='carshare'||row.time>=current)){prefix=marker;nowShown=true;}const st=row.flight&&!dlDay?dlFlightState(dlFlights,row.flight,now,today):null;const status=row.flight?(dlDay?'運航情報：未発表':dlStatusHtml(st,row.flight)):row.kind==='timeslot'||row.kind==='carshare'?'':'運航情報なし';const color=st?.valid&&st.status==='cancelled'?' dl-cancel':st?.valid&&st.status==='delayed'?' dl-delay':'';const cls=!row.items.length?' dl-empty':row.items.every(x=>x.r.status==='貸渡')?' dl-completed':color;if(!row.items.length)return prefix+'<article'+key+' class="dl-row dl-empty dl-empty-compact'+color+hide+'"><span class="dl-time'+(st?.valid&&st.status==='cancelled'?' dl-strike':'')+'">'+esc(row.timeLabel)+'</span><span class="dl-compact-logo">'+dlLogo(row.flight)+'</span><b class="dl-slot">'+esc(row.slot)+'</b><span class="dl-status">'+status+'</span><span>割当車なし</span></article>';const cars=row.items.map(item=>{const index=flat.push({item,row})-1,done=item.r.status==='貸渡',digits=String(item.vehicle.d4||item.reg.split('_')[0]),duplicate=(regs.get(digits)?.size||0)>1,name=String(item.vehicle.name||'');return '<button class="dl-car '+(done?'done':dlInDepartureLane(item)?'depart':'')+'" data-dl-item="'+index+'">'+(name.trim()?'<span class="dl-name" title="'+esc(name)+'">'+esc(simpleCarName(name))+'</span>':'')+'<span class="dl-head"><span class="dl-digits">'+esc(digits)+'</span>'+(item.r.equip?'<b class="dl-equip">◆</b>':'')+(item.r.memo?'<span class="dl-memo-head">'+memoMark(memoDoneView(item.reg,item.r).state)+'</span>':'')+'</span><span class="dl-marks">'+(done?'<span class="dl-status-mark">出発済み</span>':'')+(item.r.status&&item.r.status!=='予約'&&item.r.status!=='貸渡'?'<span class="dl-status-mark">'+esc(item.r.status)+'</span>':'')+(item.r.review?'<b class="dl-badge">要確認</b> ':'')+(duplicate?'<b class="dl-duplicate">同じ4桁</b> ':'')+(item.r.memo?dlMemoBadge(memoDoneView(item.reg,item.r).state):'')+'</span></button>';}).join('');return prefix+'<article'+key+' class="dl-row'+cls+hide+'"><div><div class="dl-time'+(st?.valid&&st.status==='cancelled'?' dl-strike':'')+'">'+esc(row.timeLabel)+'</div><div class="dl-logo-box">'+dlLogo(row.flight)+'</div><b class="dl-slot">'+esc(row.slot)+'</b></div><div><div class="dl-status">'+status+'</div><div class="dl-cars">'+(cars||'<span>割当車なし</span>')+'</div></div></article>';}).join('');if(!dlDay&&!nowShown&&dlRows.length)html+=marker;$('dl-rows').innerHTML=html||'<p>割当車のある予約はありません</p>';$('dl-rows')._items=flat;
+ if(dlMode==='depart'&&(!dataLoaded||!sourceData)){$('dl-rows').innerHTML='<p>予約情報を確認中</p>';$('dl-rows')._items=[];$('dl-fold').hidden=true;}else if(dlMode==='depart'){dlRows=dlBuildRows(sourceData,dlFlights,date,!dlDay);const gone=dlGoneMap();$('dl-hide').setAttribute('aria-pressed',String(dlHide));const regs=new Map();for(const reg of new Set([...Object.keys(sourceData?.vehicles||{}),...Object.keys(sourceData?.reservations||{})])){const d=String(sourceData?.vehicles?.[reg]?.d4||reg.split('_')[0]);if(!regs.has(d))regs.set(d,new Set());regs.get(d).add(reg);}let nowShown=false,flat=[];const done=dlDay?[]:dlRows.filter(row=>dlRowDone(row,row.flight?dlFlightState(dlFlights,row.flight,now,today):null,current,Boolean(dlFlights?.meta)&&dlFlights.meta.serviceDate!==today)),kept=new Set(done.filter(row=>row.items.length).slice(-2)),folded=new Set(done.filter(row=>!kept.has(row)));const left=[...folded].flatMap(row=>row.items.filter(x=>!dlLeft(x,gone))),memos=left.filter(x=>x.r.memo).map(x=>memoDoneView(x.reg,x.r).state);dlFoldButton('dl-fold',folded.size,left.length,memos.filter(s=>s==='todo').length,memos.filter(s=>s==='updated').length);let html=dlRows.map(row=>{let prefix='';const key=' data-k="'+esc(row.slot+'|'+(row.items.length?1:0))+'"',hide=folded.has(row)&&!dlFoldOpen?' dl-folded':'';if(!dlDay&&!nowShown&&(row.kind==='carshare'||row.time>=current)){prefix=marker;nowShown=true;}const st=row.flight&&!dlDay?dlFlightState(dlFlights,row.flight,now,today):null;const status=row.flight?(dlDay?'運航情報：未発表':dlStatusHtml(st,row.flight)):row.kind==='timeslot'||row.kind==='carshare'?'':'運航情報なし';const color=st?.valid&&st.status==='cancelled'?' dl-cancel':st?.valid&&st.status==='delayed'?' dl-delay':'';const cls=!row.items.length?' dl-empty':row.items.every(x=>dlLeft(x,gone))?' dl-completed':color;if(!row.items.length)return prefix+'<article'+key+' class="dl-row dl-empty dl-empty-compact'+color+hide+'"><span class="dl-time'+(st?.valid&&st.status==='cancelled'?' dl-strike':'')+'">'+esc(row.timeLabel)+'</span><span class="dl-compact-logo">'+dlLogo(row.flight)+'</span><b class="dl-slot">'+esc(row.slot)+'</b><span class="dl-status">'+status+'</span><span>割当車なし</span></article>';if(dlHide&&row.items.every(x=>dlLeft(x,gone)))return prefix;const cars=row.items.map(item=>{if(dlHide&&dlLeft(item,gone))return '';const index=flat.push({item,row})-1,done=dlLeft(item,gone),digits=String(item.vehicle.d4||item.reg.split('_')[0]),duplicate=(regs.get(digits)?.size||0)>1,name=String(item.vehicle.name||'');return '<button class="dl-car '+(done?'done':dlInDepartureLane(item)?'depart':'')+'" data-dl-item="'+index+'">'+(name.trim()?'<span class="dl-name" title="'+esc(name)+'">'+esc(simpleCarName(name))+'</span>':'')+'<span class="dl-head"><span class="dl-digits">'+esc(digits)+'</span>'+(done?'<span class="dl-gone">出発済</span>':'')+(item.r.equip?'<b class="dl-equip">◆</b>':'')+(item.r.memo?'<span class="dl-memo-head">'+memoMark(memoDoneView(item.reg,item.r).state)+'</span>':'')+'</span><span class="dl-marks">'+(done?'<span class="dl-gone dl-gone-low">出発済</span>':'')+(item.r.status&&item.r.status!=='予約'&&item.r.status!=='貸渡'?'<span class="dl-status-mark">'+esc(item.r.status)+'</span>':'')+(item.r.review?'<b class="dl-badge">要確認</b> ':'')+(duplicate?'<b class="dl-duplicate">同じ4桁</b> ':'')+(item.r.memo?dlMemoBadge(memoDoneView(item.reg,item.r).state):'')+'</span></button>';}).join('');return prefix+'<article'+key+' class="dl-row'+cls+hide+'"><div><div class="dl-time'+(st?.valid&&st.status==='cancelled'?' dl-strike':'')+'">'+esc(row.timeLabel)+'</div><div class="dl-logo-box">'+dlLogo(row.flight)+'</div><b class="dl-slot">'+esc(row.slot)+'</b></div><div><div class="dl-status">'+status+'</div><div class="dl-cars">'+(cars||'<span>割当車なし</span>')+'</div></div></article>';}).join('');if(!dlDay&&!nowShown&&dlRows.length)html+=marker;$('dl-rows').innerHTML=html||'<p>割当車のある予約はありません</p>';$('dl-rows')._items=flat;
  }else{const phone=!document.body.classList.contains('wide-areas'),sum=$('dl-flight-summary'),box=$('dl-flights');if(phone){if(sum.parentNode!==box)box.insertBefore(sum,box.querySelector('.dl-days'));}else if(sum.parentNode===box)box.querySelector('.dl-controls').appendChild(sum);document.querySelectorAll('[data-dl-dir]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.dlDir===dlDirection)));document.querySelectorAll('[data-dl-kind]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.dlKind===dlKind)));let rows=dlItems(dlFlights?.[dlDirection]).map(f=>({f,st:dlFlightState(dlFlights,f,now,today)})).filter(({f})=>dlKind==='all'||f.k===dlKind).filter(({st})=>fresh.stopped||!$('dl-changed').checked||(st.valid&&st.altered));$('dl-ap-head').textContent=dlDirection==='arr'?'出発地':'行き先';$('dl-flight-summary').innerHTML=dlFlightSummary(dlFlights,dlDirection,fresh,now,today,current);let mark=rows.findIndex(({f,st})=>dlMin(f.s)+(st.valid?dlGap(f.s,f.e||f.a||f.s):0)>=dlMin(current)&&!(st.valid&&st.completed));if(mark<0)mark=rows.length;const folded=new Set(fresh.stopped?[]:rows.filter(({st})=>st.valid&&st.completed).slice(0,-2));dlFoldButton('dl-flight-fold',folded.size,0);let html=rows.map((x,i)=>(i===mark?marker:'')+dlFlightRow(x.f,x.st,dlDirection).replace('<div class="dl-frow','<div data-k="'+esc(x.f.n+'|'+x.f.s)+'" class="dl-frow'+(folded.has(x)&&!dlFoldOpen?' dl-folded':''))).join('');if(rows.length&&mark===rows.length)html+=marker;const empty='<p>該当する便はありません</p>';$('dl-flight-rows').innerHTML=html||empty;}dlRefreshDetail();dlScheduleExpiry(now);}
 for(const [id,mode] of [['view-overview','overview'],['view-areas','areas'],['view-departlist','depart'],['view-returnlist','return'],['view-flights','flights']])$(id).onclick=()=>{dlSelect(mode);scrollTo(0,0);};$('dl-today').onclick=()=>{if(dlDay!==0)dlFoldOpen=false;dlDay=0;dlRender();};$('dl-tomorrow').onclick=()=>{if(dlDay!==1)dlFoldOpen=false;dlDay=1;dlRender();};document.querySelectorAll('[data-dl-dir]').forEach(b=>b.onclick=()=>{if(dlDirection!==b.dataset.dlDir)dlFoldOpen=false;dlDirection=b.dataset.dlDir;dlRender();});document.querySelectorAll('[data-dl-kind]').forEach(b=>b.onclick=()=>{dlKind=b.dataset.dlKind;dlRender();});for(const id of ['dl-fold','dl-flight-fold'])$(id).onclick=()=>{dlFoldOpen=!dlFoldOpen;dlRender();};$('dl-changed').onchange=dlRender;compactHeader.addEventListener('change',()=>{if(dlMode)dlRender();});$('dl-detail-close').onclick=dlCloseDetail;$('dl-detail').addEventListener('close',()=>{if(!$('dl-detail').open)dlDetailKey=null});
 function dlUpdateCue(){const sc=$('dl-detail-scroll'),cue=$('dl-detail-cue');if(!$('dl-detail').open)return;const more=sc.scrollTop+sc.clientHeight<sc.scrollHeight-2;cue.hidden=!more;if(more){const bottom=sc.getBoundingClientRect().bottom;cue.textContent=[...sc.querySelectorAll('.reservation-memo')].some(e=>e.getBoundingClientRect().bottom>bottom)?'▼ 下に申し送りあり':'▼ 下に続きます';}}
@@ -1349,7 +1377,7 @@ function dlRefreshDetail(){
  const matches=dlFlatten(sourceData,k.date).filter(x=>x.reg===k.reg&&x.r.time===k.time&&x.r.slot===k.slot);
  if(matches.length!==1){dlCloseDetail();return;}
  const item=matches[0],r=item.r,flight=dlMatch(r,dlFlights);
- const fields=[['4桁',item.vehicle.d4||item.reg.split('_')[0]],['車種',item.vehicle.name||'不明'],['フル車番',item.vehicle.full||item.reg],['出発日時',r.date+' '+r.time],['便名',r.slot],['運航状況',flight?(r.date===today?dlDetailStatus(flight):'未発表'):'運航情報なし'],['装備',r.equip||'なし'],['申し送り',r.memo||'なし'],['契約状態',r.status||'未確認'],['クラス',item.vehicle.cls||'不明'],['管理店舗',item.vehicle.store||'不明']];
+ const fields=[['4桁',item.vehicle.d4||item.reg.split('_')[0]],['車種',item.vehicle.name||'不明'],['フル車番',item.vehicle.full||item.reg],['出発日時',r.date+' '+r.time],['便名',r.slot],['運航状況',flight?(r.date===today?dlDetailStatus(flight):'未発表'):'運航情報なし'],['装備',r.equip||'なし'],['申し送り',r.memo||'なし'],...(r.status!=='貸渡'&&dlGoneMap().has(r)?[['出発済',historyTime.format(dlGoneMap().get(r)).slice(-8,-3)+' に枠から消えたため']]:[]),['契約状態',r.status||'未確認'],['クラス',item.vehicle.cls||'不明'],['管理店舗',item.vehicle.store||'不明']];
  const html='<dl>'+fields.map(([key,v])=>'<dt>'+esc(key)+'</dt><dd'+(key==='申し送り'&&r.memo?' class="reservation-memo"':'')+'>'+esc(v)+(key==='申し送り'&&r.memo?dlMemoStatus(item.reg,r):'')+'</dd>').join('')+'</dl>';
  const body=$('dl-detail-body'),sc=$('dl-detail-scroll');if(body.innerHTML!==html){const top=sc.scrollTop;body.innerHTML=html;sc.scrollTop=top;}requestAnimationFrame(dlUpdateCue);
 }
@@ -1357,8 +1385,10 @@ $('dl-rows').onclick=e=>{const b=e.target.closest('[data-dl-item]');if(!b)return
 const dlSyncError=()=>{const text=$('save-status').textContent;$('dl-sync-error').textContent=['同期エラー','送信失敗','未送信','戻せませんでした','作業状態を保存できま','表示が古かったため'].some(prefix=>text.startsWith(prefix))?text:'';};new MutationObserver(dlSyncError).observe($('save-status'),{childList:true,characterData:true,subtree:true});dlSyncError();
 setInterval(dlRender,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)dlRender();});
 // 出発一覧の車名。枠の車名とは別に、端末ごとに保存する。
-function setDlNameMode(m){if(m!=='hide')m='show';document.documentElement.dataset.dlname=m;document.querySelector('#settings-dialog input[name="dl-carname-mode"][value="'+m+'"]').checked=true;}
+function setDlNameMode(m){if(m!=='hide')m='show';document.documentElement.dataset.dlname=m;$('dl-names').setAttribute('aria-pressed',String(m==='hide'));document.querySelector('#settings-dialog input[name="dl-carname-mode"][value="'+m+'"]').checked=true;}
 $('settings-dialog').addEventListener('change',e=>{if(e.target.name!=='dl-carname-mode')return;setDlNameMode(e.target.value);prefSet('dl-carname-mode',e.target.value);});
+$('dl-hide').onclick=()=>{dlHide=!dlHide;dlRender();};
+$('dl-names').onclick=()=>{const m=document.documentElement.dataset.dlname==='hide'?'show':'hide';setDlNameMode(m);prefSet('dl-carname-mode',m);};
 setDlNameMode(prefGet('dl-carname-mode'));
 setRtNameMode(prefGet('rt-carname-mode'));
 
@@ -2307,6 +2337,23 @@ body.wide-areas #dl-panel:has(#dl-return:not([hidden])){max-width:1200px;margin:
  .wide-areas #rt-root>.dl-days button{min-width:115px;min-height:36px;padding:3px 14px;font-size:14.4px}
  .wide-areas :is(#rt-hide,#rt-names){min-height:36px}
 }
+/* v16：出発済の札は帰着済と同じ寸法・色。PCは4桁の右、スマホは枠が狭いので4桁の下。 */
+.dl-gone{box-sizing:border-box;display:inline-block;flex:none;height:20px;padding:0 1px;border-radius:3px;background:#1f8a4c;color:#fff;font-size:13px;font-weight:800;line-height:20px;white-space:nowrap}
+.dl-head .dl-gone{display:none}
+.dl-car.done{background:#f2f7f3;border-color:#aebec8;color:#182733}
+.wide-areas #dl-depart .dl-head .dl-gone{display:inline-block;position:relative;top:1px}
+.wide-areas #dl-depart .dl-marks .dl-gone-low{display:none}
+.wide-areas #dl-depart .dl-car.done .dl-memo-head{display:none}
+.wide-areas #dl-depart .dl-car.done .dl-marks .dl-memo-low{display:inline-block}
+.wide-areas #dl-depart .dl-car.done .dl-marks:has(.dl-memo-low){display:flex}
+.wide-areas #dl-depart .dl-marks:not(:has(>:not(.dl-memo-low,.dl-gone-low))):not(:has(.dl-memo-low)){display:none}
+/* 出発済みを隠す・車名を隠す：帰着の2つのボタンと同じ並び・寸法。PCは見出しの行に入れる */
+#dl-tools{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:0 0 6px}
+#dl-tools button{min-height:44px;padding:4px 12px;font-size:14px;font-weight:bold}
+#dl-tools button[aria-pressed=true]{background:#173a52;color:#fff;border-color:#173a52}
+body:not(.wide-areas) #dl-depart>.dl-days button{min-height:44px}
+.wide-areas #dl-tools{margin:0}
+.wide-areas #dl-tools button{min-height:40px;font-size:15.6px}
 </style>
 </head>
 <body>
@@ -2328,8 +2375,8 @@ body.wide-areas #dl-panel:has(#dl-return:not([hidden])){max-width:1200px;margin:
   <div id="dl-sync-error" role="alert"></div>
   <div id="dl-depart">
     <h2>出発一覧</h2>
-    <div class="dl-days"><button id="dl-today" type="button">当日</button><button id="dl-tomorrow" type="button">翌日</button></div>
-    <p id="dl-reference"></p><p class="dl-legend"><span><i class="dl-dot depart"></i> 出発レーン</span><span><b class="dl-equip">◆</b> 装備</span><span class="dl-memo-key"><b class="dl-badge">申し送り</b><b class="dl-badge mm-done"><i class="dl-k-done">対応</i>済</b><b class="dl-badge mm-updated"><i>申し送り</i>更新</b></span><span><i class="dl-dot delay"></i> 遅延</span><span><i class="dl-dot cancel"></i> 欠航</span></p>
+    <div class="dl-days"><button id="dl-today" type="button">当日</button><button id="dl-tomorrow" type="button">翌日</button></div><div id="dl-tools"><button id="dl-hide" type="button" aria-pressed="false">出発済みを隠す</button><button id="dl-names" type="button" aria-pressed="false">車名を隠す</button></div>
+    <p id="dl-reference"></p><p class="dl-legend"><span><span class="dl-gone">出発済</span></span><span><i class="dl-dot depart"></i> 出発レーン</span><span><b class="dl-equip">◆</b> 装備</span><span class="dl-memo-key"><b class="dl-badge">申し送り</b><b class="dl-badge mm-done"><i class="dl-k-done">対応</i>済</b><b class="dl-badge mm-updated"><i>申し送り</i>更新</b></span><span><i class="dl-dot delay"></i> 遅延</span><span><i class="dl-dot cancel"></i> 欠航</span></p>
     <button type="button" id="dl-fold" class="dl-fold" aria-expanded="false" aria-controls="dl-rows" hidden></button><div id="dl-rows"></div><p>車両が未割り当ての予約は表示されません</p>
   </div>
   <div id="dl-flights" hidden><h2>フライト情報</h2>
