@@ -2374,6 +2374,13 @@ html:not([data-carname=all]) body #map .tile:not(:has(>.carname))>.equip{positio
  html:not([data-carname=all]) body:not(.overview) #map#map .tile{min-height:62px!important}
  html:not([data-carname=all]) body:not(.overview) #map#map .dep-grid{grid-template-rows:repeat(8,minmax(80px,auto))}
 }
+/* v22：2段分の高さがある「出発1」は、車名を出さないときも中身を上下中央に置く（SafariはChromeと違い、指定がないと上に寄る） */
+html:not([data-carname=all]) body #map#map .dep-position[style*="span 2"] .tile:has(>.identity):not(:has(>.carname)){display:grid!important;grid-template-columns:minmax(0,1fr) auto auto;align-content:center;align-items:start}
+html:not([data-carname=all]) body #map#map .dep-position[style*="span 2"] .tile:has(>.identity):not(:has(>.carname))>*{grid-column:1/-1;min-width:0}
+html:not([data-carname=all]) body #map#map .dep-position[style*="span 2"] .tile:has(>.identity):not(:has(>.carname))>.identity{grid-row:1}
+html:not([data-carname=all]) body #map#map .dep-position[style*="span 2"] .tile:has(>.identity):not(:has(>.carname))>.sub:not(.sub~.sub){grid-column:1;grid-row:2}
+html:not([data-carname=all]) body #map#map .dep-position[style*="span 2"] .tile:has(>.identity):not(:has(>.carname))>.equip{grid-column:2;grid-row:2}
+html:not([data-carname=all]) body #map#map .dep-position[style*="span 2"] .tile:has(>.identity):not(:has(>.carname))>.equip.hand{grid-column:3}
 </style>
 </head>
 <body>
