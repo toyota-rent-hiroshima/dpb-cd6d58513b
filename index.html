@@ -656,10 +656,12 @@ function rtNextBlock(r){
  const plan=rtPlanText(r),next=r.nextBad===true?RT_NEXT_BAD:rtNextLine(r.next);
  return (plan?'<span class="rt-plan"><b class="rt-manual">司令塔</b> '+esc(plan)+'</span>':'')+(next?'<span class="rt-next">'+next+'</span>':'')+(!plan&&!next?'<span class="rt-next none">次予約なし</span>':'');
 }
+// カーシェア（無人発着で店舗へ帰らない）。帰着の前から「帰着済」の位置に出し、帰着したかは詳細で見る。
+const RT_CS='<span class="rt-cs" role="img" aria-label="カーシェア">カー<br>シェア</span>';
 // エリア別の枠と同じ並び：［今／明］［4桁］［状態の札］。札が無くても幅は空ける。
 function rtIdentity(r,done,side=''){
  const n=rtNextData(r),valid=n&&rtDateOk(n.date)&&rtTimeOk(n.time),kind=valid&&rtNextIsToday(n,0)?'today':valid&&rtNextIsToday(n,1)?'tomorrow':'';
- return '<span class="rt-idrow">'+(kind?'<b class="tag '+kind+'">'+CONFIG[kind].label+'</b>':'')+'<strong class="number rt-number">'+esc(r.d4||'—')+'</strong>'+(done?'<span class="rt-done rt-badge" role="img" aria-label="帰着済">帰着<br>済</span>':'')+(side?'<span class="rt-side">'+side+'</span>':'')+'</span>';
+ return '<span class="rt-idrow">'+(kind?'<b class="tag '+kind+'">'+CONFIG[kind].label+'</b>':'')+'<strong class="number rt-number">'+esc(r.d4||'—')+'</strong>'+(r.cs===true?RT_CS:done?'<span class="rt-done rt-badge" role="img" aria-label="帰着済">帰着<br>済</span>':'')+(side?'<span class="rt-side">'+side+'</span>':'')+'</span>';
 }
 const rtRowKey=(r,i)=>['r',r.reg||r.d4,r.date,r.time,i].join('|');
 const rtAlertBase=a=>['a',a.reg||a.d4,a.date,a.time,a.kind,a.name].join('|');
@@ -682,11 +684,21 @@ function setRtNameMode(m){
 const rtPlaceHtml=name=>[...name].map((c,i)=>(i&&(i===2&&name.length>3||/\d/.test(c)&&!/\d/.test(name[i-1]))?'<wbr>':'')+esc(c)).join('');
 // 車名を出さない枠では、枠名を次予約の行の右端へ置く。行が増える枠だけ4桁の右に残す。
 function rtFit(){
+ // 札の右に「追加」が4桁の行に入りきらない枠だけ次の行の右端へ移す。
+ for(const card of document.querySelectorAll('#rt-list .rt-card')){
+  const added=card.querySelector('.rt-cs,.rt-badge')&&card.querySelector('.rt-side>.rt-added,.rt-mid>.rt-added'),side=card.querySelector('.rt-side'),mid=card.querySelector('.rt-mid');
+  if(!added||!side||!mid.offsetWidth)continue;
+  side.prepend(added);
+  if(added.offsetLeft<side.offsetLeft||added.offsetWidth>side.clientWidth)mid.prepend(added);
+ }
  for(const place of document.querySelectorAll('#rt-list .rt-card .rt-place')){
   const card=place.closest('.rt-card'),side=card.querySelector('.rt-side'),mid=card.querySelector('.rt-mid');
   if(!side||!mid.offsetWidth)continue;
-  side.append(place);const height=mid.offsetHeight;
-  mid.prepend(place);if(mid.offsetHeight>height||place.offsetHeight>20)side.append(place);
+  const idrow=card.querySelector('.rt-idrow'),cs=card.querySelector('.rt-cs');
+  side.append(place);const height=mid.offsetHeight,total=height+idrow.offsetHeight;
+  mid.prepend(place);
+  // カーシェアの枠は札の分だけ右が狭いので、枠全体が低くなる方を選ぶ。
+  if(cs?mid.offsetHeight+idrow.offsetHeight>total:mid.offsetHeight>height||place.offsetHeight>20)side.append(place);
  }
 }
 // 幅が変わったとき（回転・タブの切り替え）に並べ直す。
@@ -749,6 +761,8 @@ function rtRefreshFull(){
  const {r,view,alert}=item,plan=rtPlanText(r),next=r.nextBad===true?RT_NEXT_BAD:rtNextHtml(r.next),message=alert?rtAlertMessage(r):null;
  $('rt-full-title').innerHTML=message?message[0].map(esc).join('<wbr>'):'帰着予定の詳細';
  const rows=message?[['4桁',esc(r.d4||'—')],['車名',esc(r.name||'不明')],['管理店舗',esc(rtStore(r.reg))],['次予約',next||(plan?'—':'次予約なし')],['次予定',plan?esc(plan):'—']]:[['4桁',esc(r.d4||'—')],['車名',esc(r.name||'不明')],['管理店舗',esc(rtStore(r.reg))],['帰着予定',esc(dlShortDate(r.date)+' '+r.time)],['次予定',plan?esc(plan):'—'],['次予約',next||(plan?'—':'次予約なし')],['帰着',view.done?'帰着済'+(view.frame?' '+esc(view.frame):''):'未帰着']];
+ // カーシェアだけ：区分を管理店舗の下へ。赤の詳細には帰着の行がないので足す。
+ if(r.cs===true){rows.splice(3,0,['区分','カーシェア']);if(message)rows.push(['帰着',r.state==='done'?'帰着済':'まだ']);}
  const html=(message?'<p class="rt-message">'+esc(message[1])+'</p>':'')+'<dl class="detail-grid">'+rows.map(([k,v])=>'<dt>'+k+'</dt><dd>'+v+'</dd>').join('')+'</dl>';
  if($('rt-full-body').innerHTML!==html)$('rt-full-body').innerHTML=html;
 }
@@ -2227,25 +2241,25 @@ body #map .sub-layout .tile{height:auto;min-height:44px;padding-top:5px;padding-
 #rt-root .rt-head .carname{flex:1;line-height:15px}
 #rt-root .rt-added{flex:none;font-size:12px;line-height:15px;font-weight:bold;color:#141414}
 #rt-root .rt-place{flex:none;font-size:12px;line-height:15px;white-space:nowrap;color:#182733}
-/* 今・明・帰着済は同じ高さ・文字（13px・20px）。4桁は26px（幅350px以下は24px）。 */
-#rt-root :is(.rt-idrow>.tag,.rt-done,.rt-legend .rt-chip){box-sizing:border-box;height:20px;margin:0;border-radius:3px;padding-block:0;font-family:inherit;font-size:13px;font-weight:800;line-height:20px;white-space:nowrap}
+/* 今・明・帰着済は同じ高さ・文字（13px・20px）。4桁は24px（利用者の指示で26pxから変更）。 */
+#rt-root :is(.rt-idrow>.tag,.rt-done,.rt-cs,.rt-legend .rt-chip){box-sizing:border-box;height:20px;margin:0;border-radius:3px;padding-block:0;font-family:inherit;font-size:13px;font-weight:800;line-height:20px;white-space:nowrap}
 #rt-root .rt-done{display:inline-block;flex:none;padding-inline:1px;background:#1f8a4c;color:#fff;text-align:center}
-#rt-root .rt-done br{display:none}
+#rt-root :is(.rt-done,.rt-cs) br{display:none}
+/* カーシェア：「帰着済」と同じ寸法で濃い灰色。どの幅でも横1行。 */
+#rt-root .rt-cs{display:inline-block;flex:none;padding-inline:0;letter-spacing:-.06em;background:#4b5563;color:#fff;text-align:center}
 #rt-root .rt-legend .rt-chip{display:inline-block;width:17px;padding-inline:0;text-align:center}
 #rt-root .rt-idrow{--tagw:17px;--idg:1px;display:grid;grid-template-columns:var(--tagw) max-content max-content minmax(0,1fr);align-items:center;column-gap:var(--idg)}
 #rt-root .rt-idrow>.tag{grid-column:1;grid-row:1;width:var(--tagw);justify-content:center;padding-inline:0}
-#rt-root .rt-idrow>.number{grid-column:2;grid-row:1;font-size:26px;font-weight:800;letter-spacing:0;white-space:nowrap}
-#rt-root .rt-idrow>.rt-done{grid-column:3;grid-row:1}
+#rt-root .rt-idrow>.number{grid-column:2;grid-row:1;font-size:24px;font-weight:800;letter-spacing:-.02em;white-space:nowrap}
+#rt-root .rt-idrow>:is(.rt-done,.rt-cs){grid-column:3;grid-row:1}
 /* 札の中心を数字の見た目の中心へ */
-#rt-root .rt-idrow>:is(.tag,.rt-done){position:relative;top:1px}
+#rt-root .rt-idrow>:is(.tag,.rt-done,.rt-cs){position:relative;top:1px}
 #rt-root .rt-idrow>.rt-side{grid-column:4;grid-row:1;display:flex;flex-direction:column;align-items:flex-end;min-width:0;text-align:right}
-#rt-root .rt-side>.rt-place{max-width:100%;white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
+#rt-root .rt-side>.rt-place{max-width:100%;line-height:14px;white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
 @media(max-width:350px){
  #rt-root .rt-idrow{--tagw:16px}
- #rt-root .rt-idrow>.number{font-size:24px;letter-spacing:-.02em}
- #rt-root .rt-idrow>.rt-done{height:auto;padding-block:1px;line-height:13px}
- #rt-root .rt-idrow>.rt-done br{display:inline}
 }
+#rt-root .rt-mid>.rt-added{float:right;margin-left:4px;line-height:16px;white-space:nowrap}
 #rt-root .rt-mid>.rt-place{float:right;margin-left:4px;line-height:16px;white-space:nowrap}
 #rt-root .sub{display:flow-root;width:100%;min-width:0;margin:2px 0 0;font-size:13px;line-height:1.3;overflow-wrap:anywhere}
 #rt-root :is(.rt-plan,.rt-next){display:block;min-width:0;overflow-wrap:anywhere}
@@ -2308,7 +2322,7 @@ body #map .sub-layout .tile{height:auto;min-height:44px;padding-top:5px;padding-
     <div class="dl-controls"><button data-dl-kind="all">すべて</button><button data-dl-kind="dom">国内線</button><button data-dl-kind="intl">国際線</button><label><input id="dl-changed" type="checkbox" aria-label="変更・遅延・欠航のみ"> <span class="dl-wide-text">変更・遅延・欠航のみ</span><span class="dl-phone-text" aria-hidden="true">変更のみ</span></label><span id="dl-flight-summary"></span></div>
     <p id="dl-flight-warning" role="status"></p><p id="dl-flight-reference"></p><button type="button" id="dl-flight-fold" class="dl-fold" aria-expanded="false" aria-controls="dl-flight-rows" hidden></button><div class="dl-ftable"><div class="dl-fhead"><span><span class="m">会社</span><span class="p">航空会社</span></span><span class="c-id"><span class="h-fn">便名</span><span class="m">・</span><span class="h-ap"><span class="m">発着地</span><span class="p" id="dl-ap-head">出発地</span></span></span><span><span class="m">時刻</span><span class="p">定刻</span></span><span>変更</span><span class="c-st"><span class="h-st">状況</span><span class="m">・</span><span class="h-note">備考</span></span></div><div id="dl-flight-rows"></div></div>
   </div>
-  <div id="dl-return" hidden><h2>帰着一覧</h2><p>準備中です</p><div id="rt-root" hidden><div class="dl-days"><button id="rt-today" type="button">当日</button><button id="rt-tomorrow" type="button">翌日</button></div><div class="rt-controls"><button id="rt-hide" type="button" aria-pressed="false">帰着済みを隠す</button><button id="rt-names" type="button" aria-pressed="false">車名を隠す</button><p class="rt-legend"><span><span class="rt-done">帰着<br>済</span> 帰着した車</span><span><b class="rt-added">追加</b> 今日増えた予定</span><span><b class="rt-manual">司令塔</b> 次予定</span><span><b class="rt-chip">今</b> 今日出発</span><span><b class="rt-chip tomorrow">明</b> 明日出発</span></p></div><div id="rt-alerts"></div><div id="rt-list"></div></div></div>
+  <div id="dl-return" hidden><h2>帰着一覧</h2><p>準備中です</p><div id="rt-root" hidden><div class="dl-days"><button id="rt-today" type="button">当日</button><button id="rt-tomorrow" type="button">翌日</button></div><div class="rt-controls"><button id="rt-hide" type="button" aria-pressed="false">帰着済みを隠す</button><button id="rt-names" type="button" aria-pressed="false">車名を隠す</button><p class="rt-legend"><span><span class="rt-done">帰着<br>済</span> 帰着した車</span><span><b class="rt-added">追加</b> 今日増えた予定</span><span><b class="rt-manual">司令塔</b> 次予定</span><span><b class="rt-chip">今</b> 今日出発</span><span><b class="rt-chip tomorrow">明</b> 明日出発</span><span><span class="rt-cs" role="img" aria-label="カーシェア">カーシェア</span> 無人発着</span></p></div><div id="rt-alerts"></div><div id="rt-list"></div></div></div>
   <div id="dl-fresh" role="status"></div><footer class="dl-footer">公共交通オープンデータセンターのデータと広島空港の発表を利用<br>正確性・完全性は保証されません<br>内容について公共交通事業者へ直接問い合わせないでください<br>問い合わせ先：レンタカー本部（honbu@r-hiroshima.com）</footer>
 </section>
 
