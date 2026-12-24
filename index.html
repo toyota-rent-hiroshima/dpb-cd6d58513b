@@ -2292,6 +2292,21 @@ body #map .sub-layout .tile{height:auto;min-height:44px;padding-top:5px;padding-
 #rt-full-close{width:100%;min-height:44px;margin-top:12px}
 #detail-body .rt-go{display:block;width:100%;min-height:44px;margin:0 0 10px;padding:6px 10px;font-size:14px;font-weight:bold;overflow-wrap:anywhere}
 #detail-body .rt-go.strong{background:#0f7087;border-color:#0f7087;color:#fff}
+/* v14：PC版の出発・帰着・フライトをそろえる（利用者の指示）。左寄せ・同じ幅、帰着の当日／翌日は見出しの横。スマホは変えない。 */
+body.wide-areas #dl-panel:has(#dl-return:not([hidden])){max-width:1200px;margin:0}
+.wide-areas #dl-return>h2{float:left;margin:0 14px 0 0;font-size:20px;line-height:40px}
+.wide-areas #rt-root>.dl-days{gap:0;margin:0 0 8px}
+.wide-areas #rt-root>.dl-days button{flex:none;min-width:128px;min-height:40px;padding:4px 16px;font-size:16px;border-radius:0}
+.wide-areas #rt-root>.dl-days button:first-child{border-radius:5px 0 0 5px}
+.wide-areas #rt-root>.dl-days button:last-child{border-left:0;border-radius:0 5px 5px 0}
+/* マウスで使うPCだけ：出発とフライトの中身を90%で表示し、帰着の見出しとボタンも同じ大きさにする */
+@media(min-width:601px) and (hover:hover) and (pointer:fine){
+ body.wide-areas #dl-panel,body.wide-areas:is(.dl-flight-arr,.dl-flight-dep) #dl-panel,body.wide-areas #dl-panel:has(#dl-return:not([hidden])){max-width:1080px}
+ .wide-areas :is(#dl-depart,#dl-flights){zoom:.9}
+ .wide-areas #dl-return>h2{margin-right:12.6px;font-size:18px;line-height:36px}
+ .wide-areas #rt-root>.dl-days button{min-width:115px;min-height:36px;padding:3px 14px;font-size:14.4px}
+ .wide-areas :is(#rt-hide,#rt-names){min-height:36px}
+}
 </style>
 </head>
 <body>
