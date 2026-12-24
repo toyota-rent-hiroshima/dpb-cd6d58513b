@@ -125,7 +125,7 @@ function fitOverview(){
 }
 function applyView(){
   for(const {node,marker} of viewExtras)if(overview)$('overview-extras-body').append(node);else marker.after(node);
-  $('overview-extras').hidden=!overview;$('overview-extras').open=false;
+  
   document.body.classList.toggle('overview',overview);$('readonly-band').hidden=!overview;
   $('view-overview').setAttribute('aria-pressed',String(overview));
   $('view-areas').setAttribute('aria-pressed',String(!overview));
@@ -667,16 +667,11 @@ const rtAlertBase=a=>['a',a.reg||a.d4,a.date,a.time,a.kind,a.name].join('|');
 const rtAlertKey=(a,alerts)=>rtAlertBase(a)+'|'+alerts.filter(b=>rtAlertBase(b)===rtAlertBase(a)).indexOf(a);
 const rtCarName=r=>r.name?simpleCarName(r.name):'';
 const rtAdded=r=>rtStr(r.added).slice(0,10).replaceAll('/','-')===dlDayKey();
-// 帰着一覧の車名（設定）。「同じ4桁」は表示中の日の一覧と赤の中に、4桁が同じ別の車があるとき。
-function rtNameFilter(cars){
- const mode=document.documentElement.dataset.rtname,regs=new Map();
- for(const c of cars)if(c.d4&&c.reg){if(!regs.has(c.d4))regs.set(c.d4,new Set());regs.get(c.d4).add(c.reg);}
- return r=>mode==='off'?false:mode!=='dup'||regs.get(r.d4)?.size>1;
-}
+// 帰着一覧の車名は「車名を隠す」ボタンだけで切り替える（v21で設定の選択肢を廃止。以前の「同じ4桁」は全車に表示）
+const rtNameFilter=()=>()=>document.documentElement.dataset.rtname!=='off';
 function setRtNameMode(m){
- if(!['all','dup','off'].includes(m))m='all';
+ if(m!=='off')m='all';
  document.documentElement.dataset.rtname=m;$('rt-names').setAttribute('aria-pressed',String(m==='off'));
- document.querySelector('#settings-dialog input[name="rt-carname-mode"][value="'+m+'"]').checked=true;
  if(dlMode==='return')dlRender();
 }
 // 枠名の折り返し位置：数字の前。それでも狭いときは2文字目の後。
@@ -787,12 +782,11 @@ function rtGo(reg){
  rtHighlightTimer=setTimeout(()=>{rtHighlight=null;if(dlMode==='return')dlRender();},6000);
 }
 function resetReturn(){rtDetailKey=null;rtHighlight=null;clearTimeout(rtHighlightTimer);rtDay=0;rtHide=false;dlHide=false;}
-$('settings-dialog').addEventListener('change',e=>{if(e.target.name!=='rt-carname-mode')return;setRtNameMode(e.target.value);prefSet('rt-carname-mode',e.target.value);});
 $('rt-today').onclick=()=>{rtDay=0;dlRender();};
 $('rt-tomorrow').onclick=()=>{rtDay=1;dlRender();};
 $('rt-hide').onclick=()=>{rtHide=!rtHide;dlRender();};
-// 「車名を隠す」：設定の「帰着一覧の車名」と同じ値を変える。もう一度押すと隠す前の選び方へ戻る。
-$('rt-names').onclick=()=>{const now=document.documentElement.dataset.rtname;if(now!=='off')prefSet('rt-carname-back',now);const m=now==='off'?prefGet('rt-carname-back')||'all':'off';setRtNameMode(m);prefSet('rt-carname-mode',m);};
+// 「車名を隠す」：端末ごとに保存する。
+$('rt-names').onclick=()=>{const m=document.documentElement.dataset.rtname==='off'?'all':'off';setRtNameMode(m);prefSet('rt-carname-mode',m);};
 $('rt-alerts').onclick=e=>{const b=e.target.closest('[data-rt-alert]');if(!b)return;rtDetailKey=b.dataset.rtAlert;$('rt-full').showModal();rtRefreshFull();};
 $('rt-list').onclick=e=>{const b=e.target.closest('[data-rt-open]');if(!b)return;rtDetailKey=b.dataset.rtOpen;$('rt-full').showModal();rtRefreshFull();};
 $('rt-full-close').onclick=()=>$('rt-full').close();
@@ -1383,8 +1377,7 @@ $('dl-rows').onclick=e=>{const b=e.target.closest('[data-dl-item]');if(!b)return
 const dlSyncError=()=>{const text=$('save-status').textContent;$('dl-sync-error').textContent=['同期エラー','送信失敗','未送信','戻せませんでした','作業状態を保存できま','表示が古かったため'].some(prefix=>text.startsWith(prefix))?text:'';};new MutationObserver(dlSyncError).observe($('save-status'),{childList:true,characterData:true,subtree:true});dlSyncError();
 setInterval(dlRender,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)dlRender();});
 // 出発一覧の車名。枠の車名とは別に、端末ごとに保存する。
-function setDlNameMode(m){if(m!=='hide')m='show';document.documentElement.dataset.dlname=m;$('dl-names').setAttribute('aria-pressed',String(m==='hide'));document.querySelector('#settings-dialog input[name="dl-carname-mode"][value="'+m+'"]').checked=true;}
-$('settings-dialog').addEventListener('change',e=>{if(e.target.name!=='dl-carname-mode')return;setDlNameMode(e.target.value);prefSet('dl-carname-mode',e.target.value);});
+function setDlNameMode(m){if(m!=='hide')m='show';document.documentElement.dataset.dlname=m;$('dl-names').setAttribute('aria-pressed',String(m==='hide'));}
 $('dl-hide').onclick=()=>{dlHide=!dlHide;dlRender();};
 $('dl-names').onclick=()=>{const m=document.documentElement.dataset.dlname==='hide'?'show':'hide';setDlNameMode(m);prefSet('dl-carname-mode',m);};
 setDlNameMode(prefGet('dl-carname-mode'));
@@ -2374,6 +2367,13 @@ body:not(.wide-areas) #dl-depart>.dl-days button{min-height:44px}
 @media(min-width:601px) and (hover:hover) and (pointer:fine){
  .wide-areas:not(.overview):not(.dl-active) :is(#map-frame,#legend-row){zoom:.9}
 }
+/* v21：車名を出さない設定のとき、「手動」「◆」を便名の行の右へ下ろし、上下の余白を詰める */
+html:not([data-carname=all]) body #map .tile:has(>.identity):not(:has(>.carname)){display:block!important;padding-top:4px!important;padding-bottom:4px!important}
+html:not([data-carname=all]) body #map .tile:not(:has(>.carname))>.equip{position:static!important;float:right;margin:3px 0 0 3px!important;line-height:16px!important}
+@media(max-width:600px),(pointer:coarse) and (max-height:600px){
+ html:not([data-carname=all]) body:not(.overview) #map#map .tile{min-height:62px!important}
+ html:not([data-carname=all]) body:not(.overview) #map#map .dep-grid{grid-template-rows:repeat(8,minmax(80px,auto))}
+}
 </style>
 </head>
 <body>
@@ -2388,7 +2388,7 @@ body:not(.wide-areas) #dl-depart>.dl-days button{min-height:44px}
 <div class="tools"><span id="save-status" role="status"></span></div>
 <p id="name-notice" role="status" hidden></p>
 <div class="notice" id="connection" role="status">切断中（再接続待ち・入力は後で送信）</div><details hidden><summary>同期の実測</summary><p id="last-received" role="status">最終受信：まだありません</p><p class="help">他端末の配置更新のサーバー確定時刻から受信まで（推定）。初回一覧は除外。クリアは時刻情報が消えるため計測対象外。負値は時刻推定の誤差です。</p><ol id="measurements"><li>まだありません</li></ol></details><div id="legend-row"><details id="legend-box" open><summary>記号の説明</summary><div class="legend"><span><b class="tag today">今</b> 今日出発</span><span><b class="tag tomorrow">明</b> 明日出発</span><span><i class="redsample"></i> 1時間以内</span><span>灰色＝予定未確認</span><span><b class="equip-key">◆</b>＝装備あり</span><span class="danger">赤文字＝取り違え注意・要選択</span><span>≠＝配置指示と異なる</span></div></details></div>
-<details id="overview-extras" hidden><summary>その他の操作・説明</summary><div id="overview-extras-body"></div></details>
+<div id="overview-extras" hidden><div id="overview-extras-body"></div></div>
 </header>
 <main>
 <section id="dl-panel" hidden>
@@ -2427,7 +2427,7 @@ body:not(.wide-areas) #dl-depart>.dl-days button{min-height:44px}
 <dialog id="dl-detail" aria-labelledby="dl-detail-title"><div id="dl-detail-scroll"><h2 id="dl-detail-title">車両の詳細</h2><div id="dl-detail-body"></div></div><div id="dl-detail-cue" aria-hidden="true" hidden></div><div id="dl-detail-footer"><button type="button" id="dl-detail-close">閉じる</button></div></dialog>
 
 <dialog id="rt-full" aria-labelledby="rt-full-title"><h2 id="rt-full-title">帰着予定の詳細</h2><div id="rt-full-body"></div><button type="button" id="rt-full-close">閉じる</button></dialog>
-<dialog id="settings-dialog" aria-labelledby="settings-title"><div class="dialog-top"><h2 id="settings-title">設定</h2></div><fieldset><legend>全体図・エリア別の車名</legend><label class="setting-option"><input type="radio" name="carname-mode" value="all">全車に表示</label><label class="setting-option"><input type="radio" name="carname-mode" value="dup">同じ4桁のときだけ</label><label class="setting-option"><input type="radio" name="carname-mode" value="off">表示しない</label></fieldset><fieldset><legend>出発一覧の車名</legend><label class="setting-option"><input type="radio" name="dl-carname-mode" value="show">表示する</label><label class="setting-option"><input type="radio" name="dl-carname-mode" value="hide">表示しない</label></fieldset><fieldset><legend>帰着一覧の車名</legend><label class="setting-option"><input type="radio" name="rt-carname-mode" value="all">全車に表示</label><label class="setting-option"><input type="radio" name="rt-carname-mode" value="dup">同じ4桁のときだけ</label><label class="setting-option"><input type="radio" name="rt-carname-mode" value="off">表示しない</label></fieldset><p class="help">この端末だけの設定です。次に開いたときも残ります。</p><div class="actions"><button type="button" id="settings-admin">管理者メニュー</button><button type="button" id="settings-close">閉じる</button></div></dialog>
+<dialog id="settings-dialog" aria-labelledby="settings-title"><div class="dialog-top"><h2 id="settings-title">設定</h2></div><fieldset><legend>全体図・エリア別の車名</legend><label class="setting-option"><input type="radio" name="carname-mode" value="all">全車に表示</label><label class="setting-option"><input type="radio" name="carname-mode" value="dup">同じ4桁のときだけ</label><label class="setting-option"><input type="radio" name="carname-mode" value="off">表示しない</label></fieldset><p class="help">この端末だけの設定です。次に開いたときも残ります。</p><div class="actions"><button type="button" id="settings-admin">管理者メニュー</button><button type="button" id="settings-close">閉じる</button></div></dialog>
 <dialog id="editor" aria-labelledby="edit-title"><div class="dialog-top"><h2 id="edit-title">4桁入力</h2><button class="close" data-close="editor" autofocus aria-label="入力を閉じる">×</button></div><p id="edit-place" class="muted"></p><label for="digits">車番の下4桁（先頭の0も入力）</label><input id="digits" class="number-input" inputmode="none" pattern="[0-9]{4}" maxlength="4" autocomplete="off" placeholder="0000"><div id="input-error" class="danger" role="alert"></div><div class="keys" id="keys"></div><div class="actions"><button id="submit" class="primary full">この4桁で確定</button></div></dialog>
 <dialog id="empty-hint" aria-labelledby="empty-hint-title"><div class="dialog-top"><h2 id="empty-hint-title">入力はエリア別で行います</h2><button class="close" data-close="empty-hint" aria-label="案内を閉じる">×</button></div><button id="open-slot-area" class="primary">このエリアを開く</button></dialog>
 <dialog id="picker" aria-labelledby="pick-title"><div class="dialog-top"><h2 id="pick-title">車両を選んでください</h2><button class="close" data-close="picker" aria-label="候補選択を閉じる">×</button></div><p>4桁が同じ車両が複数あります。フル車番を確認してください。</p><div id="candidates"></div><button id="unresolved" class="full">未選択のまま置く（要選択）</button></dialog>
