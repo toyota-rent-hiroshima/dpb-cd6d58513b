@@ -20,7 +20,7 @@ function carNameTag(p,x){
  if(mode==='dup'&&!collision(p))return '';
  const name=simpleCarName(x.v.name);
  const others=[...Object.values(state.placements),...Object.values(autoShare)];
- const same=others.some(q=>q&&q.digits===p.digits&&q.reg&&q.reg!==p.reg&&sourceData?.vehicles?.[q.reg]?.name&&simpleCarName(sourceData.vehicles[q.reg].name)===name);
+ const same=others.some(q=>q&&q.digits===p.digits&&q.reg&&q.reg!==p.reg&&carInfo(q.reg,q.auto)?.name&&simpleCarName(carInfo(q.reg,q.auto).name)===name);
  return '<span class="carname" title="'+esc(x.v.name)+'">'+esc(name+(same?' '+String(p.reg).split('_').slice(1).join(''):''))+'</span>';
 }
 // 表示と判定を分離。札の文字・意味色・閾値・エリア色はここで変更できます。
@@ -37,22 +37,124 @@ for(const [area,count] of [['fuel',4],['wash',4],['vertical',8],['roof',2],['sub
 for(let i=9;i<=11;i++)add('sub',String(i));
 let state={placements:{},work:{},plans:{},history:[],undo:null};
 let sourceData=null, dataLoaded=false;
+// 全店共通の車両一覧（fleet）。当店のデータに無い車を4桁で探すときと、手で置いた車の表示にだけ使う。
+// fleetCars は表示用（更新中は前の版のまま）。fleetByDigits は候補探し用（検証済みの最新版がないときは空）。
+let fleetCars=new Map(), fleetByDigits=new Map(), fleetKeyNow='', fleetWant='', fleetSeq=0, fleetKeyOff=null, fleetMetaOff=null, fleetVOff=null, fleetTimer=null;
 const serverNow=()=>Date.now()+offset;
 const canPlace=()=>dataLoaded&&!!sourceData?.vehicles&&Object.keys(sourceData.vehicles).length>0;
 function placementGate(){const blocked=!canPlace();$('submit').disabled=blocked;if(blocked)$('input-error').textContent='データ読込中のため確定できません';else if($('input-error').textContent==='データ読込中のため確定できません')$('input-error').textContent='';return !blocked;}
 // 受信端末が同じ候補集合で照合する。配置者・時刻は変更せず、競合時は最新配置を再評価。
 function reconcileOutside(){
  if(!root||!connected||!canPlace())return;
- const key=accessKey,gen=generation,data=sourceData,list=vehicles();
- for(const [id,p] of Object.entries(state.placements))if(p?.flag==='outside'&&p.reg==null&&list.some(v=>v.digits===p.digits)){
+ const key=accessKey,gen=generation,data=sourceData,list=vehicles(),fleet=fleetByDigits;
+ for(const [id,p] of Object.entries(state.placements))if(p?.flag==='outside'&&p.reg==null&&candidatesFor(list,fleet,p.digits).length){
   runTransaction(ref(db,'s/'+key+'/placements/'+id),current=>{
-   if(gen!==generation||sourceData!==data||!current||current.flag!=='outside'||current.reg!=null)return;
-   const candidates=list.filter(v=>v.digits===current.digits);if(!candidates.length)return;
+   if(gen!==generation||sourceData!==data||fleetByDigits!==fleet||!current||current.flag!=='outside'||current.reg!=null)return;
+   const candidates=candidatesFor(list,fleet,current.digits);if(!candidates.length)return;
+   if(candidates.length===1&&!list.some(v=>v.digits===current.digits)&&fleetAmbiguous(id,current.digits,candidates[0].reg))return;
    const next={...current};if(candidates.length===1){next.reg=candidates[0].reg;delete next.flag;}else{delete next.reg;next.flag='unresolved';}return next;
   },{applyLocally:false}).catch(e=>{if(gen===generation)permissionError(e);});
  }
 }
 const vehicles=()=>Object.entries(sourceData?.vehicles||{}).map(([reg,v])=>({...v,reg,digits:v.d4,class:v.cls}));
+const FLEET_STORE=PREF+'fleet', FLEET_RETRY=[2000,5000,10000], FLEET_REG=/^[0-9]{4}_[0-9A-Za-z]{3}_[ぁ-んー]+$/, FLEET_KEY_OK=/^[^.#$\[\]\/\u0000-\u001f\u007f]{1,200}$/;
+const fleetCar=reg=>reg&&fleetCars.get(reg)||undefined;
+// 当店に1台でもあれば当店だけ。0台のときだけ fleet を見る。
+function candidatesFor(own,byDigits,digits){const found=own.filter(v=>v.digits===digits);return found.length?found:byDigits.get(digits)||[];}
+// 当店のデータを先に使う。カーシェア（auto）には fleet を使わない。
+function carInfo(reg,auto){return sourceData?.vehicles?.[reg]||(auto?undefined:fleetCar(reg));}
+function fleetParse(text){
+  if(typeof text!=='string'||text.length<2||text.length>2000000)return null;
+  let all;try{all=JSON.parse(text);}catch{return null;}
+  if(!all||typeof all!=='object'||Array.isArray(all))return null;
+  const cars=new Map(),byDigits=new Map();
+  for(const [reg,a] of Object.entries(all)){
+    if(reg.length>40||!FLEET_REG.test(reg)||!Array.isArray(a)||a.length!==4||!a.every(x=>typeof x==='string'&&x.length<=100))return null;
+    const digits=reg.slice(0,4),car={reg,d4:digits,digits,full:a[0],name:a[1],cls:a[2],class:a[2],store:a[3]};
+    cars.set(reg,car);if(!byDigits.has(digits))byDigits.set(digits,[]);byDigits.get(digits).push(car);
+  }
+  return {cars,byDigits};
+}
+function fleetSaved(){try{return JSON.parse(localStorage.getItem(FLEET_STORE)||'null');}catch{return null;}}
+function fleetForget(){try{localStorage.removeItem(FLEET_STORE);}catch{}}
+function fleetSave(record){try{localStorage.setItem(FLEET_STORE,JSON.stringify(record));}catch{fleetForget();}}
+// 台数と版（v の SHA-256 の先頭16桁）が meta と合う一覧だけを採用する。
+async function fleetVerify(text,m){
+  try{
+    const list=fleetParse(text);if(!list||list.cars.size!==m.count)return null;
+    const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)));
+    return Array.from(hash.slice(0,8),b=>b.toString(16).padStart(2,'0')).join('')===m.ver?list:null;
+  }catch{return null;}
+}
+function fleetShow(list){
+  if(!list&&!fleetCars.size&&!fleetByDigits.size)return;
+  fleetCars=list?list.cars:new Map();fleetByDigits=list?list.byDigits:new Map();
+  reconcileOutside();render();refreshOpenDetail();
+}
+// 候補探しだけを止める。確定済みの車の表示は前の版のまま。
+function fleetSuspend(){if(fleetByDigits.size)fleetByDigits=new Map();}
+function fleetStopLoad(){fleetWant='';fleetSeq++;clearTimeout(fleetTimer);fleetTimer=null;if(fleetVOff){fleetVOff();fleetVOff=null;}}
+function fleetDrop(){fleetStopLoad();fleetForget();fleetShow(null);}
+function fleetStopMeta(){if(fleetMetaOff){fleetMetaOff();fleetMetaOff=null;}}
+function resetFleet(){if(fleetKeyOff){fleetKeyOff();fleetKeyOff=null;}fleetStopMeta();fleetStopLoad();fleetKeyNow='';fleetCars=new Map();fleetByDigits=new Map();}
+// 切断中の版の変化は分からない。候補探しを止め、つながり直した後の meta を受けてから使う。
+function fleetOffline(key,gen){
+  if(!fleetKeyNow)return;
+  fleetStopMeta();fleetStopLoad();fleetSuspend();fleetMetaWatch(key,fleetKeyNow,gen);
+}
+// 読めない・まだ無い・形が違うときは何も表示せず、当店のデータだけで動く。
+function fleetWatch(key,gen){
+  if(fleetSaved()?.store!==key)fleetForget();
+  if(!globalThis.crypto?.subtle){fleetForget();return;}
+  fleetKeyOff=onValue(ref(db,'s/'+key+'/fleetKey'),snap=>{
+    if(gen!==generation)return;
+    const value=snap.val(),fk=typeof value==='string'&&FLEET_KEY_OK.test(value)?value:'';
+    if(fk&&fk===fleetKeyNow)return;
+    fleetStopMeta();fleetStopLoad();fleetKeyNow=fk;
+    if(!fk){fleetDrop();return;}
+    if(fleetSaved()?.key!==fk)fleetForget();
+    fleetShow(null);fleetMetaWatch(key,fk,gen);
+  },()=>{if(gen===generation){fleetStopMeta();fleetKeyNow='';fleetDrop();}});
+}
+function fleetMetaWatch(key,fk,gen){
+  const live=()=>gen===generation&&fk===fleetKeyNow;
+  fleetMetaOff=onValue(ref(db,'c/'+fk+'/fleet/meta'),snap=>{
+    if(!live())return;
+    const m=snap.val();
+    if(!m||typeof m.ver!=='string'||!/^[0-9a-f]{16}$/.test(m.ver)||!Number.isInteger(m.count)||m.count<1||m.count>20000){fleetDrop();return;}
+    const want=m.ver+':'+m.count;
+    if(want===fleetWant)return;
+    fleetStopLoad();fleetSuspend();fleetWant=want;
+    const seq=fleetSeq;
+    fleetLoad(key,fk,m,()=>live()&&seq===fleetSeq);
+  },()=>{if(live())fleetDrop();});
+}
+// 端末の保存→サーバーの順に読む。合わないときは間隔をあけて3回まで読み直し、だめなら次の meta の更新まで使わない。
+async function fleetLoad(key,fk,m,current){
+  const saved=fleetSaved();
+  if(saved&&saved.store===key&&saved.key===fk&&saved.ver===m.ver){
+    const list=await fleetVerify(saved.v,m);if(!current())return;
+    if(list){fleetShow(list);return;}
+    fleetForget();
+  }
+  const read=tries=>{
+    fleetVOff=onValue(ref(db,'c/'+fk+'/fleet/v'),async data=>{
+      if(!current())return;
+      const text=data.val(),list=await fleetVerify(text,m);
+      if(!current())return;
+      if(list){fleetSave({store:key,key:fk,ver:m.ver,v:text});fleetShow(list);return;}
+      if(tries<FLEET_RETRY.length){fleetTimer=setTimeout(()=>{if(current())read(tries+1);},FLEET_RETRY[tries]);return;}
+      fleetDrop();
+    },()=>{if(current())fleetDrop();},{onlyOnce:true});
+  };
+  read(0);
+}
+// fleet の車を後から自動で確定しない場合：同じ車がほかの枠にある／同じ4桁の「候補なし」がほかにもある。
+function fleetAmbiguous(id,digits,reg){
+  return Object.entries(state.placements).some(([other,q])=>other!==id&&q&&(q.reg===reg||q.flag==='outside'&&q.reg==null&&q.digits===digits))||Object.values(autoShare).some(q=>q?.reg===reg);
+}
+const stillCandidate=p=>!p.reg||candidatesFor(vehicles(),fleetByDigits,p.digits).some(v=>v.reg===p.reg);
+function candidateButtons(list){return list.map(v=>'<button class="candidate" data-reg="'+esc(v.reg)+'"><strong>'+esc(v.name)+' / '+esc(v.full)+'</strong>クラス '+esc(v.class)+' · 管理店舗 '+esc(v.store)+'</button>').join('');}
 const jstParts=(date=new Date(serverNow()))=>Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(date).map(p=>[p.type,p.value]));
 const dateKey=p=>p.year+'-'+p.month+'-'+p.day;
 let active='wait',selected=null,pending=null,confirmAction=null;
@@ -154,9 +256,9 @@ function gate(message=''){
   closeAll();$('access-gate').hidden=false;$('main-tabs').inert=$('top-info').inert=true;document.querySelector('header').inert=true;document.querySelector('main').inert=true;
   $('access-submit').disabled=false;$('access-key').value=accessKey;$('access-name').value=deviceName;$('access-error').textContent=message;
 }
-function stopSession(){dlCloseDetail();clearTimeout(dlExpiryTimer);dlExpiryTimer=null;dlWatching=false;dlFlights=null;resetQueue();resetManualSwitch();resetMemoDone();resetReturn();if(!$('admin-gate').hidden)closeAdmin(false);generation++;for(const off of unsubscribers)off();unsubscribers=[];root=null;ready=false;connected=false;$('name-notice').hidden=true;previousPlacements=null;sourceData=null;autoShare={};dataLoaded=false;state.placements={};state.work={};state.plans={};state.history=[];state.undo=null;measurements=[];$('measurements').innerHTML='<li>まだありません</li>';$('last-received').textContent='最終受信：まだありません';render();connectionStatus();}
+function stopSession(){dlCloseDetail();clearTimeout(dlExpiryTimer);dlExpiryTimer=null;dlWatching=false;dlFlights=null;resetQueue();resetManualSwitch();resetMemoDone();resetReturn();resetFleet();if(!$('admin-gate').hidden)closeAdmin(false);generation++;for(const off of unsubscribers)off();unsubscribers=[];root=null;ready=false;connected=false;$('name-notice').hidden=true;previousPlacements=null;sourceData=null;autoShare={};dataLoaded=false;state.placements={};state.work={};state.plans={};state.history=[];state.undo=null;measurements=[];$('measurements').innerHTML='<li>まだありません</li>';$('last-received').textContent='最終受信：まだありません';render();connectionStatus();}
 const isPermissionDenied=e=>/permission.?denied/i.test(e.code||e.message||'');
-function permissionError(e){if(isPermissionDenied(e)){stopSession();accessKey='';prefSet('key','');gate('店舗共通パスワードが違います');}else $('save-status').textContent='同期エラー：'+(e.code||e.message);}
+function permissionError(e){if(isPermissionDenied(e)){fleetForget();stopSession();accessKey='';prefSet('key','');gate('店舗共通パスワードが違います');}else $('save-status').textContent='同期エラー：'+(e.code||e.message);}
 function connectionStatus(){renderQueue();$('connection').hidden=connected;$('connection').textContent=connected?'接続中':'切断中（再接続待ち・入力は後で送信）／表示中のデータは最新でない可能性';renderErase();syncStaffButtons();}
 function stamped(p){if(!/^[0-9]{4}$/.test(p.digits))throw new Error('数字4桁を入力してください');return {digits:p.digits,reg:p.reg??null,flag:p.flag??null,by:deviceId,byName:deviceName,at:serverTimestamp()};}
 function receivePlacements(next){
@@ -289,6 +391,7 @@ function connect(candidate,rotations=0){
     if(!db)db=getDatabase(initializeApp({databaseURL:DB_URL}));
     const key=accessKey,gen=generation,loaded=new Set(),staffRef=ref(db,'s/'+key+'/staff/'+deviceId);
     root=ref(db,'s/'+key);offsetReady=false;if(dlMode)dlWatch();
+    fleetWatch(key,gen);
     let confirmed=false,refreshing=false,settingsReady=false,cleaned=false,ownStaff,staffRevision=0;
     // 旧フラグは登録の消失判定にだけ使い、名前を信頼するのは同じIDに結び付く印があるときだけ。
     const trusted=prefGet('staffReg')===deviceId,wasRegistered=trusted||prefGet('staff-v1')==='1';
@@ -355,7 +458,7 @@ function connect(candidate,rotations=0){
     watch(ref(db,'s/'+key+'/settings/nameDays'),v=>{setNameDays(v);settingsReady=true;loaded.add('settings');updateReady();refreshStaff();});
     watch(ref(db,'s/'+key+'/settings/staleHours'),v=>{setStaleHours(v);});
     watch(ref(db,'.info/serverTimeOffset'),v=>{offset=Number(v)||0;offsetReady=true;queueClock={ms:Date.now()+offset,mono:performance.now()};tickQueue();refreshStaff();render();reconcileSwitches();reconcileMemoDone();scheduleSwitchDay();refreshOpenDetail();});
-    watch(ref(db,'.info/connected'),v=>{const was=connected;connected=v===true;connectionStatus();if(connected&&!was){cleaned=false;queueCleanup.clear();tickQueue();refreshStaff();reconcileOutside();reconcileSwitches();reconcileMemoDone();}refreshOpenDetail();});
+    watch(ref(db,'.info/connected'),v=>{const was=connected;connected=v===true;if(was&&!connected)fleetOffline(key,gen);connectionStatus();if(connected&&!was){cleaned=false;queueCleanup.clear();tickQueue();refreshStaff();reconcileOutside();reconcileSwitches();reconcileMemoDone();}refreshOpenDetail();});
     for(const part of ['placements','work','plans'])watch(ref(db,'s/'+key+'/'+part),v=>{
       if(part==='placements')receivePlacements(v||{});else if(part==='work')receiveWork(v);else state[part]=v||{};
       loaded.add(part);updateReady();
@@ -460,7 +563,7 @@ $('access-form').onsubmit=e=>{
   if(n){const invalid=nameError(n);if(invalid){$('access-error').textContent=invalid;return;}}
   accessKey=k;prefSet('key',k);connect(n);
 };
-$('logout').onclick=()=>{if(pendingWrites||ownStaffPending){$('save-status').textContent='送信完了後にログアウトしてください';return;}if(!confirm('この端末からログアウトし、保存した店舗共通パスワードを忘れさせますか？再び利用するにはQRコードまたは店舗共通パスワードが必要です。'))return;stopSession();accessKey='';prefSet('key','');gate();};
+$('logout').onclick=()=>{if(pendingWrites||ownStaffPending){$('save-status').textContent='送信完了後にログアウトしてください';return;}if(!confirm('この端末からログアウトし、保存した店舗共通パスワードを忘れさせますか？再び利用するにはQRコードまたは店舗共通パスワードが必要です。'))return;fleetForget();stopSession();accessKey='';prefSet('key','');gate();};
 const MEMO_MARK='申し<br>送り';
 const memoMark=(state='todo')=>'<span class="memo-mark badge'+(state==='todo'?'':' mm-'+state)+'">'+(state==='todo'?MEMO_MARK:'<span class="mm-t">'+(state==='done'?'対応<br>済み':'更新<br>あり')+'</span>')+'</span>';
 const memoLabel={todo:'申し送りあり（未対応）',done:'申し送り対応済み',updated:'申し送り更新あり（要確認）'};
@@ -881,7 +984,7 @@ $('detail').addEventListener('click',e=>{
  else finish();
 });
 function classify(p){
- const v=vehicles().find(v=>v.reg===p.reg),records=Object.values(sourceData?.reservations?.[p.reg]||{});
+ const v=vehicles().find(v=>v.reg===p.reg)||(p.auto?undefined:fleetCar(p.reg)),records=Object.values(sourceData?.reservations?.[p.reg]||{});
  const now=jstParts(),today=dateKey(now),tomorrow=dateKey(jstParts(new Date(serverNow()+86400000)));
  const automatic=dataLoaded&&offsetReady?(p.auto?p.reservation:automaticReservation(records,today)):null;
  const switchSaved=!p.auto&&p.reg&&switchLoaded&&Object.hasOwn(manualSwitches,p.reg)?manualSwitches[p.reg]:null;
@@ -988,8 +1091,8 @@ $('open-slot-area').onclick=()=>{
   document.querySelector('[data-slot="'+id+'"]').scrollIntoView({block:'center'});
   if(shown(id))showDetail(id);else openEditor(id);
 };
-function put(p){if(overview||SHARE_IDS.has(selected)||!placementGate())return;const old=p.reg?Object.keys(state.placements).find(id=>id!==selected&&state.placements[id].reg===p.reg):null;const target=selected;const finish=()=>{if(!placementGate())return;commit((old?'移動 '+locationName(old)+' → ': '配置 ')+locationName(target)+' / '+p.digits+(state.placements[target]?.digits&&state.placements[target].digits!==p.digits?'（入替 '+state.placements[target].digits+'）':''),()=>{if(old)delete state.placements[old];state.placements[target]=clone(p);});};closeAll();if(old)ask('車両の移動確認','この車両は'+locationName(old)+'にあります。移動しますか？（移動先：'+locationName(target)+'）',finish);else finish();}
-function choose(digits){if(overview||SHARE_IDS.has(selected)||!placementGate())return;const candidates=vehicles().filter(v=>v.digits===digits);pending=digits;if(candidates.length===1)return put({digits,reg:candidates[0].reg});if(candidates.length===0)return put({digits,reg:null,flag:'outside'});closeAll();$('candidates').innerHTML=candidates.map(v=>'<button class="candidate" data-reg="'+esc(v.reg)+'"><strong>'+esc(v.name)+' / '+esc(v.full)+'</strong>クラス '+esc(v.class)+' · 管理店舗 '+esc(v.store)+'</button>').join('');$('picker').showModal();}
+function put(p,only){if(overview||SHARE_IDS.has(selected)||!placementGate())return;const old=p.reg?Object.keys(state.placements).find(id=>id!==selected&&state.placements[id].reg===p.reg):null;const target=selected;const finish=()=>{if(!placementGate())return;if(!stillCandidate(p)||only&&candidatesFor(vehicles(),fleetByDigits,p.digits).length!==1){ask('車両の一覧が変わりました','確定していません。もう一度4桁を入力してください。',null);return;}commit((old?'移動 '+locationName(old)+' → ': '配置 ')+locationName(target)+' / '+p.digits+(state.placements[target]?.digits&&state.placements[target].digits!==p.digits?'（入替 '+state.placements[target].digits+'）':''),()=>{if(old)delete state.placements[old];state.placements[target]=clone(p);});};closeAll();if(old)ask('車両の移動確認','この車両は'+locationName(old)+'にあります。移動しますか？（移動先：'+locationName(target)+'）',finish);else finish();}
+function choose(digits){if(overview||SHARE_IDS.has(selected)||!placementGate())return;const candidates=candidatesFor(vehicles(),fleetByDigits,digits);pending=digits;if(candidates.length===1)return put({digits,reg:candidates[0].reg},true);if(candidates.length===0)return put({digits,reg:null,flag:'outside'});closeAll();$('candidates').innerHTML=candidateButtons(candidates);$('picker').showModal();}
 
 function updateDetailCue(){const sc=$('detail-scroll'),cue=$('detail-cue');if(!$('detail').open)return;const more=sc.scrollTop+sc.clientHeight<sc.scrollHeight-2;cue.hidden=!more;if(more){const bottom=sc.getBoundingClientRect().bottom;const has=[...sc.querySelectorAll('.memo-done-box')].some(e=>e.getBoundingClientRect().bottom>bottom);cue.textContent=has?'▼ 下に申し送りあり':'▼ 下に続きます';}}
 $('detail-scroll').addEventListener('scroll',updateDetailCue,{passive:true});
@@ -1000,7 +1103,7 @@ $('keys').onclick=e=>{const k=e.target.dataset.key;if(!k)return;const input=$('d
 $('digits').oninput=e=>{e.target.value=e.target.value.replace(/[^0-9]/g,'').slice(0,4);};
 $('digits').onkeydown=e=>{if(e.key==='Enter')$('submit').click();};
 $('submit').onclick=()=>{if(!inputGate())return;const d=$('digits').value;if(!/^[0-9]{4}$/.test(d)){$('input-error').textContent='数字4桁を入力してください';return;}if(queueInput){closeAll();queueInput=false;queueChange({type:'add',digits:d});}else choose(d);};
-$('candidates').onclick=e=>{const b=e.target.closest('[data-reg]');if(b)put({digits:pending,reg:b.dataset.reg});};
+$('candidates').onclick=e=>{const b=e.target.closest('[data-reg]');if(!b)return;const p={digits:pending,reg:b.dataset.reg};if(stillCandidate(p))put(p);else $('candidates').innerHTML='<p role="alert">車両の一覧が変わりました。もう一度選んでください。</p>'+candidateButtons(candidatesFor(vehicles(),fleetByDigits,pending));};
 $('unresolved').onclick=()=>{if(!queueInput)put({digits:pending,reg:null,flag:'unresolved'});};
 $('confirm').addEventListener('cancel',e=>e.preventDefault());
 $('confirm-yes').onclick=()=>{const fn=confirmAction;confirmAction=null;$('confirm').close();if(fn)fn();};
